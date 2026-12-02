@@ -117,11 +117,50 @@ export async function GET() {
       }
     });
 
+    // byGroup: 그룹별 신청/말씀 입력/기도(목회자 메시지) 입력 수 (1000행 제한 회피를 위해 페이지 단위 조회)
+    const groupRows: any[] = [];
+    const PAGE_SIZE = 1000;
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data: page, error: pageError } = await supabaseAdmin
+        .from("bible_card_applications")
+        .select("id, group_id, bible_verse, pastor_message, group:group_id(name)")
+        .order("id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+      if (pageError) {
+        console.error("Error fetching group stats:", pageError);
+        break;
+      }
+      if (!page || page.length === 0) break;
+      groupRows.push(...page);
+      if (page.length < PAGE_SIZE) break;
+    }
+
+    const groupStats: Record<string, any> = {};
+    groupRows.forEach((app: any) => {
+      const key = app.group_id ? String(app.group_id) : "none";
+      if (!groupStats[key]) {
+        groupStats[key] = {
+          groupId: app.group_id ?? null,
+          name: app.group?.name || "그룹 미지정",
+          total: 0,
+          verseWritten: 0,
+          prayerWritten: 0,
+        };
+      }
+      groupStats[key].total++;
+      if (app.bible_verse && String(app.bible_verse).trim()) groupStats[key].verseWritten++;
+      if (app.pastor_message && String(app.pastor_message).trim()) groupStats[key].prayerWritten++;
+    });
+    const byGroup = Object.values(groupStats).sort((a: any, b: any) =>
+      String(a.name).localeCompare(String(b.name), "ko")
+    );
+
     return Response.json(
       {
         overall: stats,
         byCommunity: communityStats,
         byPastor: Object.values(pastorStats),
+        byGroup,
       },
       { status: 200 }
     );

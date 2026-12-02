@@ -52,6 +52,13 @@ interface Stats {
     completed: number;
     delivered: number;
   };
+  byGroup?: {
+    groupId: number | null;
+    name: string;
+    total: number;
+    verseWritten: number;
+    prayerWritten: number;
+  }[];
 }
 
 export default function BibleCardAdminPage() {
@@ -364,6 +371,44 @@ export default function BibleCardAdminPage() {
           </StatContent>
         </StatCard>
       </StatsGrid>
+
+      {/* 그룹별 말씀/기도 입력 현황 */}
+      {stats?.byGroup && stats.byGroup.length > 0 && (
+        <GroupPastorSection>
+          <SectionTitle>그룹별 말씀/기도 입력 현황</SectionTitle>
+          <TableContainer>
+            <Table>
+              <thead>
+                <tr>
+                  <Th>그룹</Th>
+                  <Th>신청</Th>
+                  <Th>말씀 입력</Th>
+                  <Th>기도 입력</Th>
+                  <Th>기도 미입력</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.byGroup.map((g) => (
+                  <Tr key={g.groupId ?? 'none'}>
+                    <Td>{g.name}</Td>
+                    <Td>{g.total}</Td>
+                    <Td>{g.verseWritten}</Td>
+                    <Td>{g.prayerWritten}</Td>
+                    <Td>{g.total - g.prayerWritten}</Td>
+                  </Tr>
+                ))}
+                <Tr>
+                  <Td><strong>합계</strong></Td>
+                  <Td><strong>{stats.byGroup.reduce((s, g) => s + g.total, 0)}</strong></Td>
+                  <Td><strong>{stats.byGroup.reduce((s, g) => s + g.verseWritten, 0)}</strong></Td>
+                  <Td><strong>{stats.byGroup.reduce((s, g) => s + g.prayerWritten, 0)}</strong></Td>
+                  <Td><strong>{stats.byGroup.reduce((s, g) => s + (g.total - g.prayerWritten), 0)}</strong></Td>
+                </Tr>
+              </tbody>
+            </Table>
+          </TableContainer>
+        </GroupPastorSection>
+      )}
 
       {/* 필터 & 액션 버튼 */}
       <FilterSection>

@@ -1,9 +1,16 @@
+import { getServerSession } from "next-auth";
+import { authOptions } from "@src/lib/auth";
 import { methodNotAllowed } from "@src/lib/api/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) {
+    return Response.json({ error: "로그인이 필요합니다." }, { status: 401 });
+  }
+
   const urlObj = new URL(req.url);
   const url = urlObj.searchParams.get("url");
   const filename = urlObj.searchParams.get("filename");
