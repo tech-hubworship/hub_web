@@ -123,7 +123,7 @@ export async function GET() {
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data: page, error: pageError } = await supabaseAdmin
         .from("bible_card_applications")
-        .select("id, group_id, bible_verse, pastor_message, group:group_id(name)")
+        .select("id, community, group_id, bible_verse, pastor_message, group:group_id(name)")
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
       if (pageError) {
@@ -137,11 +137,13 @@ export async function GET() {
 
     const groupStats: Record<string, any> = {};
     groupRows.forEach((app: any) => {
-      const key = app.group_id ? String(app.group_id) : "none";
+      // 그룹이 없는 신청: 타공동체는 "타공동체", 그 외는 "허브 (그룹 미선택)"으로 구분
+      const noGroupLabel = app.community === "타공동체" ? "타공동체" : "허브 (그룹 미선택)";
+      const key = app.group_id ? String(app.group_id) : `none:${noGroupLabel}`;
       if (!groupStats[key]) {
         groupStats[key] = {
           groupId: app.group_id ?? null,
-          name: app.group?.name || "그룹 미지정",
+          name: app.group?.name || noGroupLabel,
           total: 0,
           verseWritten: 0,
           prayerWritten: 0,

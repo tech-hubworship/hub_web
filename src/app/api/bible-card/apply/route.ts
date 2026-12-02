@@ -35,6 +35,10 @@ export async function POST(req: Request) {
       return Response.json({ error: "이름과 기도제목은 필수입니다." }, { status: 400 });
     }
 
+    if (community === "허브" && (!group_id || !cell_id)) {
+      return Response.json({ error: "그룹과 다락방을 선택해주세요." }, { status: 400 });
+    }
+
     const { data: existing } = await supabaseAdmin
       .from("bible_card_applications")
       .select("id")

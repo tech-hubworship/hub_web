@@ -426,6 +426,16 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
         alert('공동체를 선택해주세요.');
         return;
       }
+      if (formData.community === '허브') {
+        if (!formData.group_id) {
+          alert('그룹을 선택해주세요.');
+          return;
+        }
+        if (!formData.cell_id) {
+          alert('다락방을 선택해주세요.');
+          return;
+        }
+      }
       setCurrentStep(2);
       setIsEditMode(false); // 다음 스텝으로 가면 수정모드 해제
     } else if (currentStep === 2) {
@@ -589,7 +599,7 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
                 {isHub && (
                   <>
                     <FormGroup>
-                      <Label>그룹</Label>
+                      <Label>그룹 *</Label>
                       <Combobox
                         value={formData.group_id?.toString() || ''}
                         onChange={(value) => setFormData(prev => ({ 
@@ -606,7 +616,7 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
                     </FormGroup>
 
                     <FormGroup>
-                      <Label>다락방</Label>
+                      <Label>다락방 *</Label>
                       <Combobox
                         value={formData.cell_id?.toString() || ''}
                         onChange={(value) => setFormData(prev => ({ 

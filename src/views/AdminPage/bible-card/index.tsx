@@ -389,7 +389,7 @@ export default function BibleCardAdminPage() {
               </thead>
               <tbody>
                 {stats.byGroup.map((g) => (
-                  <Tr key={g.groupId ?? 'none'}>
+                  <Tr key={g.groupId ?? g.name}>
                     <Td>{g.name}</Td>
                     <Td>{g.total}</Td>
                     <Td>{g.verseWritten}</Td>
