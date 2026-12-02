@@ -123,7 +123,7 @@ export async function GET() {
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data: page, error: pageError } = await supabaseAdmin
         .from("bible_card_applications")
-        .select("id, community, group_id, bible_verse, pastor_message, group:group_id(name)")
+        .select("id, community, group_id, bible_verse, group:group_id(name)")
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
       if (pageError) {
@@ -146,12 +146,10 @@ export async function GET() {
           name: app.group?.name || noGroupLabel,
           total: 0,
           verseWritten: 0,
-          prayerWritten: 0,
         };
       }
       groupStats[key].total++;
       if (app.bible_verse && String(app.bible_verse).trim()) groupStats[key].verseWritten++;
-      if (app.pastor_message && String(app.pastor_message).trim()) groupStats[key].prayerWritten++;
     });
     const byGroup = Object.values(groupStats).sort((a: any, b: any) =>
       String(a.name).localeCompare(String(b.name), "ko")
