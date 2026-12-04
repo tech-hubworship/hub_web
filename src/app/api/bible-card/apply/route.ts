@@ -6,6 +6,7 @@ import {
   isBibleCardApplicationOpen,
   isBibleCardTester,
   isBibleCardTestApplicationOpen,
+  isCellOptionalRole,
 } from "@src/lib/bibleCardConfig";
 
 export const runtime = "nodejs";
@@ -35,8 +36,14 @@ export async function POST(req: Request) {
       return Response.json({ error: "이름과 기도제목은 필수입니다." }, { status: 400 });
     }
 
-    if (community === "허브" && (!group_id || !cell_id)) {
-      return Response.json({ error: "그룹과 다락방을 선택해주세요." }, { status: 400 });
+    // 허브는 그룹 필수. 다락방은 필수지만 그룹장/교역자는 다락방이 없으므로 제외
+    if (community === "허브") {
+      if (!group_id) {
+        return Response.json({ error: "그룹을 선택해주세요." }, { status: 400 });
+      }
+      if (!cell_id && !isCellOptionalRole(session.user.roles)) {
+        return Response.json({ error: "다락방을 선택해주세요." }, { status: 400 });
+      }
     }
 
     const { data: existing } = await supabaseAdmin

@@ -38,6 +38,13 @@ export const BIBLE_CARD_TESTER_ROLES = ['MC', '목회자', '마스터'] as const
 /** 테스터 신청 가능 시작 (KST). 마감은 일반 신청과 동일 */
 export const BIBLE_CARD_TEST_OPEN_DATE = new Date('2026-11-21T00:00:00+09:00');
 
+/** 다락방 없이 그룹에만 소속되는 직분 (내 정보에서 그룹장/교역자는 다락방을 비운다) */
+export const BIBLE_CARD_NO_CELL_ROLES = ['그룹장', '목회자'] as const;
+
+export function isCellOptionalRole(roles: readonly string[] | null | undefined): boolean {
+  return !!roles?.some((r) => (BIBLE_CARD_NO_CELL_ROLES as readonly string[]).includes(r));
+}
+
 export function isBibleCardTester(roles: readonly string[] | null | undefined): boolean {
   return !!roles?.some((r) => (BIBLE_CARD_TESTER_ROLES as readonly string[]).includes(r));
 }

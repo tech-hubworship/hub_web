@@ -15,6 +15,7 @@ import {
   isBibleCardApplicationOpen,
   isBibleCardTester,
   isBibleCardTestApplicationOpen,
+  isCellOptionalRole,
 } from '@src/lib/bibleCardConfig';
 
 interface Group {
@@ -48,6 +49,8 @@ interface BibleCardApplyPageProps {
 export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyPageProps) {
   const { data: session, status } = useSession();
   const isTester = isBibleCardTester(session?.user?.roles);
+  // 그룹장/교역자는 다락방이 없으므로 다락방 선택을 요구하지 않는다
+  const cellOptional = isCellOptionalRole(session?.user?.roles);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -431,7 +434,7 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
           alert('그룹을 선택해주세요.');
           return;
         }
-        if (!formData.cell_id) {
+        if (!formData.cell_id && !cellOptional) {
           alert('다락방을 선택해주세요.');
           return;
         }
@@ -616,7 +619,7 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
                     </FormGroup>
 
                     <FormGroup>
-                      <Label>다락방 *</Label>
+                      <Label>{cellOptional ? '다락방 (선택)' : '다락방 *'}</Label>
                       <Combobox
                         value={formData.cell_id?.toString() || ''}
                         onChange={(value) => setFormData(prev => ({ 
