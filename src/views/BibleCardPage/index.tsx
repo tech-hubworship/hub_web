@@ -12,6 +12,7 @@ import Footer from '@src/components/Footer';
 import { Combobox } from '@src/components/ui/combobox';
 import {
   BIBLE_CARD_CONFIG,
+  BIBLE_CARD_ENTRY_KEY,
   isBibleCardApplicationOpen,
   isBibleCardTester,
   isBibleCardTestApplicationOpen,
@@ -62,6 +63,7 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
   const [isPrayerEditMode, setIsPrayerEditMode] = useState(false); // 기도제목 수정 모드 상태
   const [prayerRequest, setPrayerRequest] = useState(''); // 기도제목 수정용 상태
   const [isApplicationClosed, setIsApplicationClosed] = useState(false);
+  const [closedEntryReady, setClosedEntryReady] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     birth_date: '',
@@ -77,6 +79,24 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
     const open = testMode ? isBibleCardTestApplicationOpen() : isBibleCardApplicationOpen();
     setIsApplicationClosed(!open);
   }, [testMode]);
+
+  // 마감 이후에는 배너 버튼으로 들어온 탭만 허용
+  useEffect(() => {
+    const closed = testMode ? !isBibleCardTestApplicationOpen() : !isBibleCardApplicationOpen();
+    if (!closed) {
+      setClosedEntryReady(true);
+      return;
+    }
+    try {
+      if (sessionStorage.getItem(BIBLE_CARD_ENTRY_KEY) === '1') {
+        setClosedEntryReady(true);
+        return;
+      }
+    } catch {
+      // sessionStorage 사용 불가 시 직접 진입으로 간주
+    }
+    router.replace(testMode ? '/test' : '/');
+  }, [testMode, router]);
 
   // 내 신청 정보 조회
   const { data: myApplication, isLoading } = useQuery({
@@ -215,16 +235,17 @@ export default function BibleCardApplyPage({ testMode = false }: BibleCardApplyP
     }
   }, [formData.community]);
 
-  // 로그인 체크
+  // 로그인 체크. 마감 후 직접 진입이면 로그인 대신 메인으로 되돌린다.
   useEffect(() => {
     if (status === 'unauthenticated') {
+      if (!closedEntryReady) return;
       const currentPath =
         pathname + (searchString ? `?${searchString}` : '');
       window.location.href = `/login?redirect=${encodeURIComponent(currentPath || '/bible-card')}`;
     }
-  }, [status, pathname, searchString]);
+  }, [status, pathname, searchString, closedEntryReady]);
 
-  if (status === 'loading' || isLoading) {
+  if (status === 'loading' || isLoading || !closedEntryReady) {
     return (
       <>
         <Header />

@@ -15,6 +15,9 @@ export const BIBLE_CARD_CONFIG = {
   distributionLabel: '2027년 1월 1일',
 } as const;
 
+/** 메인 배너 버튼으로 /bible-card 에 들어온 탭인지 표시 (sessionStorage) */
+export const BIBLE_CARD_ENTRY_KEY = 'bible-card-from-banner';
+
 export const BIBLE_CARD_OPEN_DATE = new Date(BIBLE_CARD_CONFIG.applicationOpen);
 export const BIBLE_CARD_CLOSE_DATE = new Date(BIBLE_CARD_CONFIG.applicationClose);
 export const BIBLE_CARD_DISTRIBUTION_DATE = new Date(BIBLE_CARD_CONFIG.distribution);
