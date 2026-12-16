@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import {
   BIBLE_CARD_CONFIG,
+  BIBLE_CARD_ENTRY_KEY,
   BIBLE_CARD_OPEN_DATE,
   BIBLE_CARD_CLOSE_DATE,
   BIBLE_CARD_DISTRIBUTION_DATE,
@@ -271,6 +272,15 @@ export default function BibleCardPromotion({ testMode = false }: BibleCardPromot
     }
   };
 
+  const handleViewPrayer = () => {
+    try {
+      sessionStorage.setItem(BIBLE_CARD_ENTRY_KEY, '1');
+    } catch {
+      // sessionStorage 사용 불가해도 페이지 이동은 진행
+    }
+    router.push(APPLY_PATH);
+  };
+
   return (
     <SectionCard>
       <ContentWrapper>
@@ -279,30 +289,35 @@ export default function BibleCardPromotion({ testMode = false }: BibleCardPromot
           <>
             <Title>{BIBLE_CARD_CONFIG.title}</Title>
             {distributionTimeLeft ? (
-              <CountdownWrapper>
-                <CountdownText>{isSpecialUser ? `${userName} 30살까지 남은 시간` : '공개까지 남은 시간'}</CountdownText>
-                <CountdownGrid>
-                  <CountdownItem>
-                    <CountdownNumber>{String(distributionTimeLeft.days).padStart(2, '0')}</CountdownNumber>
-                    <CountdownLabel>일</CountdownLabel>
-                  </CountdownItem>
-                  <CountdownSeparator>:</CountdownSeparator>
-                  <CountdownItem>
-                    <CountdownNumber>{String(distributionTimeLeft.hours).padStart(2, '0')}</CountdownNumber>
-                    <CountdownLabel>시</CountdownLabel>
-                  </CountdownItem>
-                  <CountdownSeparator>:</CountdownSeparator>
-                  <CountdownItem>
-                    <CountdownNumber>{String(distributionTimeLeft.minutes).padStart(2, '0')}</CountdownNumber>
-                    <CountdownLabel>분</CountdownLabel>
-                  </CountdownItem>
-                  <CountdownSeparator>:</CountdownSeparator>
-                  <CountdownItem>
-                    <CountdownNumber>{String(distributionTimeLeft.seconds).padStart(2, '0')}</CountdownNumber>
-                    <CountdownLabel>초</CountdownLabel>
-                  </CountdownItem>
-                </CountdownGrid>
-              </CountdownWrapper>
+              <>
+                <CountdownWrapper>
+                  <CountdownText>{isSpecialUser ? `${userName} 30살까지 남은 시간` : '공개까지 남은 시간'}</CountdownText>
+                  <CountdownGrid>
+                    <CountdownItem>
+                      <CountdownNumber>{String(distributionTimeLeft.days).padStart(2, '0')}</CountdownNumber>
+                      <CountdownLabel>일</CountdownLabel>
+                    </CountdownItem>
+                    <CountdownSeparator>:</CountdownSeparator>
+                    <CountdownItem>
+                      <CountdownNumber>{String(distributionTimeLeft.hours).padStart(2, '0')}</CountdownNumber>
+                      <CountdownLabel>시</CountdownLabel>
+                    </CountdownItem>
+                    <CountdownSeparator>:</CountdownSeparator>
+                    <CountdownItem>
+                      <CountdownNumber>{String(distributionTimeLeft.minutes).padStart(2, '0')}</CountdownNumber>
+                      <CountdownLabel>분</CountdownLabel>
+                    </CountdownItem>
+                    <CountdownSeparator>:</CountdownSeparator>
+                    <CountdownItem>
+                      <CountdownNumber>{String(distributionTimeLeft.seconds).padStart(2, '0')}</CountdownNumber>
+                      <CountdownLabel>초</CountdownLabel>
+                    </CountdownItem>
+                  </CountdownGrid>
+                </CountdownWrapper>
+                <CTAButton onClick={handleViewPrayer}>
+                  내 기도제목 보기 →
+                </CTAButton>
+              </>
             ) : (
               <CTAButton onClick={handleClick}>
                 말씀카드 다운로드 →
