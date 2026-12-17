@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { Combobox } from '@src/components/ui/combobox';
+import { BIBLE_CARD_OTHER_GROUP_ID } from '@src/lib/bibleCardConfig';
 
 interface Application {
   id: number;
@@ -118,8 +119,12 @@ export default function BibleCardAdminPage() {
         limit: '20',
       });
       if (appliedStatusFilter) params.append('status', appliedStatusFilter);
-      if (appliedGroupFilter) params.append('group_id', appliedGroupFilter);
-      if (appliedCellFilter) params.append('cell_id', appliedCellFilter);
+      if (appliedGroupFilter === 'other') {
+        params.append('community', '타공동체');
+      } else if (appliedGroupFilter) {
+        params.append('group_id', appliedGroupFilter);
+      }
+      if (appliedCellFilter && appliedGroupFilter !== 'other') params.append('cell_id', appliedCellFilter);
       if (appliedSearchQuery) params.append('search', appliedSearchQuery);
       
       const response = await fetch(`/api/bible-card/admin/applications?${params}`);
@@ -314,7 +319,9 @@ export default function BibleCardAdminPage() {
     return <StatusBadge bg={style.bg} textColor={style.color}>{style.label}</StatusBadge>;
   };
 
-  const cellOptions = groupFilter
+  const cellOptions = groupFilter === 'other'
+    ? []
+    : groupFilter
     ? cells
         .filter((c) => String(c.group_id) === groupFilter)
         .map((c) => ({ value: String(c.id), label: c.name }))
@@ -429,7 +436,10 @@ export default function BibleCardAdminPage() {
             }}
             options={[
               { value: '', label: '전체 그룹' },
-              ...(groupsWithPastors?.map((g) => ({ value: String(g.id), label: g.name })) ?? []),
+              { value: 'other', label: '타공동체' },
+              ...(groupsWithPastors
+                ?.filter((g) => g.id !== BIBLE_CARD_OTHER_GROUP_ID)
+                .map((g) => ({ value: String(g.id), label: g.name })) ?? []),
             ]}
             placeholder="전체 그룹"
           />

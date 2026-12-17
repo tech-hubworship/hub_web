@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { BIBLE_CARD_OTHER_COMMUNITY } from "@src/lib/bibleCardConfig";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,6 +45,31 @@ export async function PUT() {
       }
 
       totalAssigned += (updated as any[])?.length || 0;
+    }
+
+    const { data: otherRow } = await supabaseAdmin
+      .from("bible_card_community_pastor")
+      .select("pastor_id")
+      .eq("community", BIBLE_CARD_OTHER_COMMUNITY)
+      .maybeSingle();
+
+    if ((otherRow as any)?.pastor_id) {
+      const { data: updatedOther, error: otherError } = await supabaseAdmin
+        .from("bible_card_applications")
+        .update({
+          assigned_pastor_id: (otherRow as any).pastor_id,
+          status: "assigned",
+          assigned_at: new Date().toISOString(),
+        })
+        .eq("community", BIBLE_CARD_OTHER_COMMUNITY)
+        .eq("status", "pending")
+        .select("id");
+
+      if (otherError) {
+        console.error("Error assigning other community:", otherError);
+      } else {
+        totalAssigned += (updatedOther as any[])?.length || 0;
+      }
     }
 
     return Response.json(

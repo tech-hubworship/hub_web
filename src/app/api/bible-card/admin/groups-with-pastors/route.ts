@@ -2,6 +2,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import {
+  BIBLE_CARD_OTHER_COMMUNITY,
+  BIBLE_CARD_OTHER_GROUP_ID,
+} from "@src/lib/bibleCardConfig";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +42,21 @@ export async function GET() {
       pastor_name: group.pastor?.name || null,
       pastor_email: group.pastor?.email || null,
     }));
+
+    const { data: otherRow } = await supabaseAdmin
+      .from("bible_card_community_pastor")
+      .select("community, pastor_id, pastor:pastor_id(user_id, name, email)")
+      .eq("community", BIBLE_CARD_OTHER_COMMUNITY)
+      .maybeSingle();
+
+    const otherPastor = (otherRow as any)?.pastor;
+    result.push({
+      id: BIBLE_CARD_OTHER_GROUP_ID,
+      name: BIBLE_CARD_OTHER_COMMUNITY,
+      pastor_id: (otherRow as any)?.pastor_id ?? null,
+      pastor_name: otherPastor?.name || null,
+      pastor_email: otherPastor?.email || null,
+    });
 
     return Response.json(result, { status: 200 });
   } catch (error) {
