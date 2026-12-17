@@ -2,6 +2,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import {
+  BIBLE_CARD_OTHER_COMMUNITY,
+  BIBLE_CARD_OTHER_GROUP_ID,
+} from "@src/lib/bibleCardConfig";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,10 +44,16 @@ export async function PUT(req: Request) {
       }
     }
 
-    const { error } = await supabaseAdmin
-      .from("hub_groups")
-      .update({ pastor_id: pastorId || null })
-      .eq("id", groupId);
+    const isOtherCommunity = Number(groupId) === BIBLE_CARD_OTHER_GROUP_ID;
+    const { error } = isOtherCommunity
+      ? await supabaseAdmin
+          .from("bible_card_community_pastor")
+          .update({ pastor_id: pastorId || null, updated_at: new Date().toISOString() })
+          .eq("community", BIBLE_CARD_OTHER_COMMUNITY)
+      : await supabaseAdmin
+          .from("hub_groups")
+          .update({ pastor_id: pastorId || null })
+          .eq("id", groupId);
 
     if (error) {
       console.error("Error updating group pastor:", error);

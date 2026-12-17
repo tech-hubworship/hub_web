@@ -18,6 +18,10 @@ export const BIBLE_CARD_CONFIG = {
 /** 메인 배너 버튼으로 /bible-card 에 들어온 탭인지 표시 (sessionStorage) */
 export const BIBLE_CARD_ENTRY_KEY = 'bible-card-from-banner';
 
+/** 칩/모달용 타공동체 표시 id. hub_groups 행이 아님 */
+export const BIBLE_CARD_OTHER_GROUP_ID = -1;
+export const BIBLE_CARD_OTHER_COMMUNITY = '타공동체';
+
 export const BIBLE_CARD_OPEN_DATE = new Date(BIBLE_CARD_CONFIG.applicationOpen);
 export const BIBLE_CARD_CLOSE_DATE = new Date(BIBLE_CARD_CONFIG.applicationClose);
 export const BIBLE_CARD_DISTRIBUTION_DATE = new Date(BIBLE_CARD_CONFIG.distribution);
