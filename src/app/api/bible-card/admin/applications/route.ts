@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { applyBibleCardStageFilter, isBibleCardStageFilter } from "@src/lib/bibleCardStage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,8 +39,9 @@ export async function GET(req: Request) {
         .map((s) => s.trim())
         .filter((s) => s !== "");
       if (statusArray.length > 0) countQuery = countQuery.in("status", statusArray);
-    } else if (status && status.trim() !== "") {
-      countQuery = countQuery.eq("status", status.trim());
+    } else if (isBibleCardStageFilter(status)) {
+      // 단계 필터 (미배정 / 배정됨 / 말씀 미입력 / 말씀 입력 / 작성완료 / 전달완료)
+      countQuery = applyBibleCardStageFilter(countQuery, status);
     }
 
     if (community) countQuery = countQuery.eq("community", community);
@@ -68,8 +70,8 @@ export async function GET(req: Request) {
         .map((s) => s.trim())
         .filter((s) => s !== "");
       if (statusArray.length > 0) query = query.in("status", statusArray);
-    } else if (status && status.trim() !== "") {
-      query = query.eq("status", status.trim());
+    } else if (isBibleCardStageFilter(status)) {
+      query = applyBibleCardStageFilter(query, status);
     }
     if (community) query = query.eq("community", community);
     if (group_id) query = query.eq("group_id", group_id);

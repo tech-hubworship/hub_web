@@ -5,6 +5,14 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { Combobox } from '@src/components/ui/combobox';
+import { BIBLE_CARD_STAGE_META } from '@src/lib/bibleCardStage';
+import {
+  CompleteBatchList,
+  GroupProgressTable,
+  StageOverview,
+  invalidateBibleCardQueries,
+  useBibleCardStats,
+} from './components/BibleCardProgress';
 
 interface Application {
   id: number;
@@ -44,20 +52,10 @@ export default function BibleCardCompletePage() {
   const [excelPreview, setExcelPreview] = useState<any[] | null>(null);
   const [uploadingExcel, setUploadingExcel] = useState(false);
 
-  // 단계별 현황 (배정됨 / 그중 말씀 입력됨 / 작성완료 / 전달완료)
-  const { data: assignedStats } = useQuery<{
-    assignedCount: number;
-    assignedWithVerseCount: number;
-    completedCount: number;
-    deliveredCount: number;
-  }>({
-    queryKey: ['bible-card-assigned-stats'],
-    queryFn: async () => {
-      const response = await fetch('/api/bible-card/admin/assigned-stats');
-      if (!response.ok) throw new Error('현황 조회 실패');
-      return response.json();
-    },
-  });
+  // 단계별 현황 (신청 관리와 같은 API·같은 기준)
+  const { data: stats } = useBibleCardStats();
+  const overall = stats?.overall;
+  const verseEnteredCount = overall?.verse_entered ?? 0;
 
   // 완료된 신청 목록 조회 (completed, delivered 상태만)
   const { data: applicationsData, isLoading, isError } = useQuery({
@@ -121,8 +119,7 @@ export default function BibleCardCompletePage() {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bible-card-completed'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-assigned-stats'] });
+      invalidateBibleCardQueries(queryClient);
       handleCloseModal();
       alert('링크가 저장되었습니다. 신청자가 다운로드 페이지에서 받을 수 있습니다.');
     },
@@ -161,12 +158,14 @@ export default function BibleCardCompletePage() {
   };
 
   const handleExportCSV = () => {
-    if (assignedStats && assignedStats.completedCount === 0) {
+    if (overall && overall.completed === 0) {
       alert(
         '작성완료 상태인 신청이 없어 CSV가 비어 있습니다.\n' +
-          (assignedStats.assignedWithVerseCount > 0
-            ? `먼저 '일괄 작성완료'로 말씀 입력된 ${assignedStats.assignedWithVerseCount}건을 작성완료로 바꿔주세요.`
-            : '목회자가 말씀을 입력한 뒤 일괄 작성완료를 진행해주세요.')
+          (verseEnteredCount > 0
+            ? `먼저 '일괄 작성완료'로 말씀 입력된 ${verseEnteredCount}건을 작성완료로 바꿔주세요.`
+            : overall.delivered > 0
+              ? '작성완료 건이 모두 전달완료되었습니다. 남은 신청은 목회자 말씀 입력 후 일괄 작성완료를 진행해주세요.'
+              : '목회자가 말씀을 입력한 뒤 일괄 작성완료를 진행해주세요.')
       );
       return;
     }
@@ -249,9 +248,7 @@ export default function BibleCardCompletePage() {
       return response.json();
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['bible-card-completed'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-assigned-stats'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-stats'] });
+      invalidateBibleCardQueries(queryClient);
       alert(data.message);
     },
     onError: (error: Error) => {
@@ -273,8 +270,7 @@ export default function BibleCardCompletePage() {
       return response.json();
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['bible-card-completed'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-assigned-stats'] });
+      invalidateBibleCardQueries(queryClient);
       setIsExcelModalOpen(false);
       setExcelFile(null);
       setExcelPreview(null);
@@ -329,79 +325,52 @@ export default function BibleCardCompletePage() {
         </HeaderRight>
       </Header>
 
-      <GuideBox>
-        <strong>진행 순서</strong>
-        ① 목회자가 말씀 입력 (상태는 &apos;배정됨&apos; 유지) → ② <b>일괄 작성완료</b> (이후 목회자 수정 불가) →
-        ③ <b>CSV 다운로드</b> 후 디자인팀 전달 → ④ <b>엑셀 업로드</b> 또는 행별 &apos;상세/링크&apos;로 이미지 링크 등록 (전달완료)
-        <br />
-        아래 목록에는 작성완료·전달완료 건만 표시됩니다.
-      </GuideBox>
+      {/* 단계별 현황 (신청 관리와 같은 숫자) */}
+      <StageOverview overall={overall} />
 
-      {/* 단계별 현황 & 일괄 작성완료 */}
-      <StatsSection>
-        <StatsGrid>
-          <StatCard>
-            <StatIcon>✍️</StatIcon>
-            <StatContent>
-              <StatValue>{assignedStats?.assignedCount ?? 0}</StatValue>
-              <StatLabel>배정됨 (전체)</StatLabel>
-              <StatHint>목회자 배정, 작성완료 전</StatHint>
-            </StatContent>
-          </StatCard>
-          <StatCard>
-            <StatIcon>📖</StatIcon>
-            <StatContent>
-              <StatValue>{assignedStats?.assignedWithVerseCount ?? 0}</StatValue>
-              <StatLabel>└ 말씀 입력됨</StatLabel>
-              <StatHint>일괄 작성완료 대상</StatHint>
-            </StatContent>
-          </StatCard>
-          <StatCard>
-            <StatIcon>⏳</StatIcon>
-            <StatContent>
-              <StatValue>
-                {(assignedStats?.assignedCount ?? 0) - (assignedStats?.assignedWithVerseCount ?? 0)}
-              </StatValue>
-              <StatLabel>└ 말씀 미입력</StatLabel>
-              <StatHint>목회자 입력 대기</StatHint>
-            </StatContent>
-          </StatCard>
-          <StatCard>
-            <StatIcon>✅</StatIcon>
-            <StatContent>
-              <StatValue>{assignedStats?.completedCount ?? 0}</StatValue>
-              <StatLabel>작성완료</StatLabel>
-              <StatHint>CSV 다운로드 대상</StatHint>
-            </StatContent>
-          </StatCard>
-          <StatCard>
-            <StatIcon>📬</StatIcon>
-            <StatContent>
-              <StatValue>{assignedStats?.deliveredCount ?? 0}</StatValue>
-              <StatLabel>전달완료</StatLabel>
-              <StatHint>링크 등록됨</StatHint>
-            </StatContent>
-          </StatCard>
-        </StatsGrid>
-        {(assignedStats?.assignedWithVerseCount ?? 0) > 0 && (
+      {/* 일괄 작성완료 & 이력 */}
+      <ActionRow>
+        <BulkPanel>
+          <BulkTitle>
+            {BIBLE_CARD_STAGE_META.verse_entered.icon} 일괄 작성완료 대상 <strong>{verseEnteredCount}건</strong>
+          </BulkTitle>
+          <BulkDesc>
+            &apos;말씀 입력&apos; 단계 신청을 모두 작성완료로 확정합니다. 확정 후에는 목회자가 수정할 수 없고, CSV 다운로드 대상이 됩니다.
+            말씀 미입력 {overall?.no_verse ?? 0}건은 그대로 남으며 입력되면 다시 실행할 수 있습니다.
+          </BulkDesc>
           <BulkCompleteButton
             onClick={() => {
               if (
                 confirm(
-                  `말씀이 입력된 ${assignedStats?.assignedWithVerseCount}명을 작성완료 상태로 변경하시겠습니까?\n\n` +
-                    '· 작성완료 후에는 목회자가 말씀을 수정할 수 없습니다.\n' +
-                    '· 말씀 미입력 건은 그대로 배정됨으로 남고, 나중에 입력되면 다시 일괄 처리할 수 있습니다.'
+                  `말씀이 입력된 ${verseEnteredCount}건을 작성완료로 확정하시겠습니까?\n\n` +
+                    '· 확정 후에는 목회자가 말씀을 수정할 수 없습니다.\n' +
+                    `· 말씀 미입력 ${overall?.no_verse ?? 0}건은 그대로 남고, 입력되면 다시 일괄 처리할 수 있습니다.`
                 )
               ) {
                 bulkCompleteMutation.mutate();
               }
             }}
-            disabled={bulkCompleteMutation.isPending}
+            disabled={verseEnteredCount === 0 || bulkCompleteMutation.isPending}
           >
-            {bulkCompleteMutation.isPending ? '처리 중...' : '✅ 일괄 작성완료'}
+            {bulkCompleteMutation.isPending
+              ? '처리 중...'
+              : verseEnteredCount === 0
+                ? '대상 없음'
+                : `✅ ${verseEnteredCount}건 일괄 작성완료`}
           </BulkCompleteButton>
-        )}
-      </StatsSection>
+        </BulkPanel>
+        <CompleteBatchList batches={stats?.completeBatches} />
+      </ActionRow>
+
+      {/* 그룹별 단계 현황 */}
+      <GroupProgressTable groups={stats?.byGroup} title="그룹별 작성완료 · 전달 현황" />
+
+      <GuideBox>
+        <strong>작성완료 이후</strong>
+        <b>CSV 다운로드</b>(작성완료 건)로 디자인팀에 전달 → <b>엑셀 업로드</b> 또는 행별 &apos;상세/링크&apos;로 이미지 링크 등록 → 전달완료
+        <br />
+        아래 목록에는 작성완료·전달완료 건만 표시됩니다.
+      </GuideBox>
 
       {/* 필터 */}
       <FilterSection>
@@ -477,8 +446,8 @@ export default function BibleCardCompletePage() {
                       ? '목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.'
                       : statusFilter || pastorFilter || nameSearchQuery.trim()
                         ? '조건에 맞는 작성완료·전달완료 신청이 없습니다. 필터를 바꿔보세요.'
-                        : (assignedStats?.assignedWithVerseCount ?? 0) > 0
-                          ? `아직 작성완료된 신청이 없습니다. 위의 '일괄 작성완료'를 누르면 말씀 입력된 ${assignedStats?.assignedWithVerseCount}건이 여기에 표시됩니다.`
+                        : verseEnteredCount > 0
+                          ? `아직 작성완료된 신청이 없습니다. 위의 '일괄 작성완료'를 누르면 말씀 입력된 ${verseEnteredCount}건이 여기에 표시됩니다.`
                           : '아직 작성완료된 신청이 없습니다. 목회자가 말씀을 입력하면 일괄 작성완료로 넘길 수 있습니다.'}
                   </EmptyCell>
                 </tr>
@@ -708,51 +677,43 @@ const Subtitle = styled.p`
   margin: 0;
 `;
 
-const StatsSection = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-`;
-
-const StatsGrid = styled.div`
+const ActionRow = styled.div`
   display: flex;
   gap: 12px;
+  align-items: stretch;
   flex-wrap: wrap;
+  margin-bottom: 20px;
 `;
 
-const StatCard = styled.div`
+const BulkPanel = styled.div`
+  flex: 1;
+  min-width: 300px;
   background: white;
-  padding: 16px 20px;
-  border-radius: 12px;
   border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
 `;
 
-const StatIcon = styled.span`
-  font-size: 24px;
-`;
-
-const StatContent = styled.div``;
-
-const StatValue = styled.div`
-  font-size: 22px;
-  font-weight: 700;
+const BulkTitle = styled.div`
+  font-size: 14px;
+  font-weight: 600;
   color: #1e293b;
+
+  strong {
+    color: #1e40af;
+    margin-left: 4px;
+  }
 `;
 
-const StatLabel = styled.div`
+const BulkDesc = styled.p`
+  margin: 0;
   font-size: 12px;
   color: #64748b;
-`;
-
-const StatHint = styled.div`
-  font-size: 11px;
-  color: #94a3b8;
-  margin-top: 2px;
+  line-height: 1.6;
 `;
 
 const GuideBox = styled.div`

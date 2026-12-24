@@ -6,6 +6,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { Combobox } from '@src/components/ui/combobox';
 import { BIBLE_CARD_OTHER_GROUP_ID } from '@src/lib/bibleCardConfig';
+import { BIBLE_CARD_STAGE_META, getBibleCardStage } from '@src/lib/bibleCardStage';
+import {
+  CompleteBatchList,
+  GroupProgressTable,
+  StageOverview,
+  invalidateBibleCardQueries,
+  useBibleCardStats,
+} from './components/BibleCardProgress';
 
 interface Application {
   id: number;
@@ -45,21 +53,6 @@ interface GroupWithPastor {
   pastor_name: string | null;
 }
 
-interface Stats {
-  overall: {
-    total: number;
-    pending: number;
-    assigned: number;
-    completed: number;
-    delivered: number;
-  };
-  byGroup?: {
-    groupId: number | null;
-    name: string;
-    total: number;
-    verseWritten: number;
-  }[];
-}
 
 export default function BibleCardAdminPage() {
   const queryClient = useQueryClient();
@@ -88,16 +81,8 @@ export default function BibleCardAdminPage() {
   const [selectedGroupForPastor, setSelectedGroupForPastor] = useState<GroupWithPastor | null>(null);
   const [selectedGroupPastorId, setSelectedGroupPastorId] = useState('');
 
-  // 통계 조회
-  const { data: stats } = useQuery<Stats>({
-    queryKey: ['bible-card-stats'],
-    queryFn: async () => {
-      const response = await fetch('/api/bible-card/admin/stats');
-      if (!response.ok) throw new Error('통계 조회 실패');
-      return response.json();
-    },
-    refetchInterval: autoRefresh ? 30000 : false, // 실시간 업데이트 토글
-  });
+  // 단계별 통계 (완료 관리와 같은 API·같은 기준)
+  const { data: stats } = useBibleCardStats(autoRefresh ? 30000 : false); // 실시간 업데이트 토글
 
   // 조회 버튼 클릭 핸들러
   const handleSearch = () => {
@@ -187,9 +172,7 @@ export default function BibleCardAdminPage() {
       return response.json();
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['bible-card-applications'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-pastors'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-stats'] });
+      invalidateBibleCardQueries(queryClient);
       setSelectedIds([]);
       setSelectedPastorId('');
       setIsAssignModalOpen(false);
@@ -213,9 +196,7 @@ export default function BibleCardAdminPage() {
       return response.json();
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['bible-card-applications'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-pastors'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-card-stats'] });
+      invalidateBibleCardQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ['groups-with-pastors'] });
       alert(data.message);
     },
@@ -308,15 +289,10 @@ export default function BibleCardAdminPage() {
     return '-';
   };
 
-  const getStatusBadge = (status: string) => {
-    const styles: Record<string, { bg: string; color: string; label: string }> = {
-      pending: { bg: '#fef3c7', color: '#92400e', label: '대기중' },
-      assigned: { bg: '#dbeafe', color: '#1e40af', label: '배정됨' },
-      completed: { bg: '#d1fae5', color: '#065f46', label: '작성완료' },
-      delivered: { bg: '#e0e7ff', color: '#4338ca', label: '전달완료' },
-    };
-    const style = styles[status] || styles.pending;
-    return <StatusBadge bg={style.bg} textColor={style.color}>{style.label}</StatusBadge>;
+  // 상태 배지: DB status + 말씀 입력 여부로 단계 표시 (src/lib/bibleCardStage.ts)
+  const getStatusBadge = (app: Application) => {
+    const meta = BIBLE_CARD_STAGE_META[getBibleCardStage(app.status, app.bible_verse)];
+    return <StatusBadge bg={meta.bg} textColor={meta.color}>{meta.label}</StatusBadge>;
   };
 
   const cellOptions = groupFilter === 'other'
@@ -339,87 +315,20 @@ export default function BibleCardAdminPage() {
         </HeaderLeft>
       </Header>
 
-      {/* 통계 카드 */}
-      <StatsGrid>
-        <StatCard>
-          <StatIcon>📝</StatIcon>
-          <StatContent>
-            <StatValue>{stats?.overall?.total || 0}</StatValue>
-            <StatLabel>전체 신청</StatLabel>
-          </StatContent>
-        </StatCard>
-        <StatCard>
-          <StatIcon>🕐</StatIcon>
-          <StatContent>
-            <StatValue>{stats?.overall?.pending || 0}</StatValue>
-            <StatLabel>대기중</StatLabel>
-          </StatContent>
-        </StatCard>
-        <StatCard>
-          <StatIcon>✍️</StatIcon>
-          <StatContent>
-            <StatValue>{stats?.overall?.assigned || 0}</StatValue>
-            <StatLabel>배정됨</StatLabel>
-          </StatContent>
-        </StatCard>
-        <StatCard>
-          <StatIcon>✅</StatIcon>
-          <StatContent>
-            <StatValue>{stats?.overall?.completed || 0}</StatValue>
-            <StatLabel>작성완료</StatLabel>
-          </StatContent>
-        </StatCard>
-        <StatCard>
-          <StatIcon>📬</StatIcon>
-          <StatContent>
-            <StatValue>{stats?.overall?.delivered || 0}</StatValue>
-            <StatLabel>전달완료</StatLabel>
-          </StatContent>
-        </StatCard>
-      </StatsGrid>
+      {/* 단계별 현황 (완료 관리와 같은 숫자) */}
+      <StageOverview overall={stats?.overall} />
 
-      <GuideBox>
-        <strong>진행 순서</strong> 대기중(신청) → 배정됨(목회자 배정, 목회자가 말씀 입력) → 작성완료(완료 관리에서 일괄 처리, 이후 목회자 수정 불가) → 전달완료(완료 관리에서 이미지 링크 등록)
-        <br />
-        &apos;그룹별 자동 배정&apos;은 대기중 신청을 그룹 담당 목회자에게, 타공동체 신청은 타공동체 담당 목회자에게 배정합니다. 담당자는 아래 &apos;그룹별 담당 목회자&apos;에서 지정합니다.
-        <br />
-        목회자가 말씀을 입력해도 상태는 &apos;배정됨&apos;으로 유지됩니다. 말씀 입력 여부는 아래 &apos;그룹별 말씀 입력 현황&apos;에서 확인하세요.
-      </GuideBox>
+      <OverviewRow>
+        <GuideBox>
+          &apos;그룹별 자동 배정&apos;은 미배정 신청을 그룹 담당 목회자에게, 타공동체 신청은 타공동체 담당 목회자에게 배정합니다. 담당자는 아래 &apos;그룹별 담당 목회자&apos;에서 지정합니다.
+          <br />
+          일괄 작성완료와 이미지 링크 등록은 &apos;완료 관리&apos;에서 합니다. 결과는 이 화면의 숫자와 그룹별 현황에 바로 반영됩니다.
+        </GuideBox>
+        <CompleteBatchList batches={stats?.completeBatches} />
+      </OverviewRow>
 
-      {/* 그룹별 말씀 입력 현황 */}
-      {stats?.byGroup && stats.byGroup.length > 0 && (
-        <GroupPastorSection>
-          <SectionTitle>그룹별 말씀 입력 현황</SectionTitle>
-          <TableContainer>
-            <Table>
-              <thead>
-                <tr>
-                  <Th>그룹</Th>
-                  <Th>신청</Th>
-                  <Th>말씀 입력</Th>
-                  <Th>말씀 미입력</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.byGroup.map((g) => (
-                  <Tr key={g.groupId ?? g.name}>
-                    <Td>{g.name}</Td>
-                    <Td>{g.total}</Td>
-                    <Td>{g.verseWritten}</Td>
-                    <Td>{g.total - g.verseWritten}</Td>
-                  </Tr>
-                ))}
-                <Tr>
-                  <Td><strong>합계</strong></Td>
-                  <Td><strong>{stats.byGroup.reduce((s, g) => s + g.total, 0)}</strong></Td>
-                  <Td><strong>{stats.byGroup.reduce((s, g) => s + g.verseWritten, 0)}</strong></Td>
-                  <Td><strong>{stats.byGroup.reduce((s, g) => s + (g.total - g.verseWritten), 0)}</strong></Td>
-                </Tr>
-              </tbody>
-            </Table>
-          </TableContainer>
-        </GroupPastorSection>
-      )}
+      {/* 그룹별 단계 현황 */}
+      <GroupProgressTable groups={stats?.byGroup} />
 
       {/* 필터 & 액션 버튼 */}
       <FilterSection>
@@ -429,8 +338,10 @@ export default function BibleCardAdminPage() {
             onChange={(value) => { setStatusFilter(value); }}
             options={[
               { value: '', label: '전체 상태' },
-              { value: 'pending', label: '대기중' },
-              { value: 'assigned', label: '배정됨' },
+              { value: 'pending', label: '미배정' },
+              { value: 'assigned', label: '배정됨 (말씀 미입력 + 입력)' },
+              { value: 'no_verse', label: '└ 말씀 미입력' },
+              { value: 'verse_entered', label: '└ 말씀 입력' },
               { value: 'completed', label: '작성완료' },
               { value: 'delivered', label: '전달완료' },
             ]}
@@ -566,7 +477,7 @@ export default function BibleCardAdminPage() {
                   <Td>{app.community || '-'}</Td>
                   <Td>{app.group_name || '-'}</Td>
                   <Td>{app.cell_name || '-'}</Td>
-                  <Td>{getStatusBadge(app.status)}</Td>
+                  <Td>{getStatusBadge(app)}</Td>
                   <Td>{app.pastor_name || '-'}</Td>
                   <Td>{formatDateTime(app.created_at)}</Td>
                   <Td>
@@ -715,7 +626,7 @@ export default function BibleCardAdminPage() {
                 </DetailItem>
                 <DetailItem>
                   <DetailLabel>상태</DetailLabel>
-                  <DetailValue>{getStatusBadge(selectedApp.status)}</DetailValue>
+                  <DetailValue>{getStatusBadge(selectedApp)}</DetailValue>
                 </DetailItem>
                 <DetailItem>
                   <DetailLabel>담당목회자</DetailLabel>
@@ -851,47 +762,6 @@ const Subtitle = styled.p`
   @media (max-width: 768px) {
     font-size: 13px;
   }
-`;
-
-const StatsGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-
-  @media (max-width: 768px) {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-  }
-  margin-bottom: 24px;
-`;
-
-const StatCard = styled.div`
-  background: white;
-  padding: 16px;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-`;
-
-const StatIcon = styled.span`
-  font-size: 24px;
-`;
-
-const StatContent = styled.div``;
-
-const StatValue = styled.div`
-  font-size: 22px;
-  font-weight: 700;
-  color: #1e293b;
-`;
-
-const StatLabel = styled.div`
-  font-size: 11px;
-  color: #64748b;
 `;
 
 const FilterSection = styled.div`
@@ -1136,6 +1006,20 @@ const GuideBox = styled.div`
 
   strong {
     margin-right: 6px;
+  }
+`;
+
+const OverviewRow = styled.div`
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+
+  > :first-of-type {
+    flex: 1;
+    min-width: 300px;
+    margin-bottom: 0;
   }
 `;
 

@@ -26,7 +26,7 @@ export async function PUT() {
       .eq("status", "assigned")
       .not("bible_verse", "is", null)
       .neq("bible_verse", "")
-      .select("id");
+      .select("id, group_id, community");
 
     if (updateError) {
       console.error("Error bulk updating:", updateError);
@@ -36,15 +36,39 @@ export async function PUT() {
     const updatedCount = updated?.length ?? 0;
     if (updatedCount === 0) {
       return Response.json(
-        { message: "작성완료 처리할 신청이 없습니다. (배정됨 + 말씀 입력된 건이 없음)", updatedCount: 0 },
+        { message: "작성완료 처리할 신청이 없습니다. ('말씀 입력' 단계인 신청이 없음)", updatedCount: 0, byGroup: [] },
         { status: 200 }
       );
     }
 
+    // 그룹별로 몇 건이 작성완료됐는지 (통계 API와 같은 그룹 이름 규칙)
+    const groupIds = [...new Set((updated as any[]).map((r) => r.group_id).filter((id) => id != null))];
+    const { data: groupRows } = groupIds.length
+      ? await supabaseAdmin.from("hub_groups").select("id, name").in("id", groupIds)
+      : { data: [] as any[] };
+    const groupName = new Map((groupRows as any[] | null)?.map((g) => [g.id, g.name]) ?? []);
+
+    const countByGroup: Record<string, number> = {};
+    (updated as any[]).forEach((r) => {
+      const name = r.group_id
+        ? groupName.get(r.group_id) || `그룹 ${r.group_id}`
+        : r.community === "타공동체"
+          ? "타공동체"
+          : "허브 (그룹 미선택)";
+      countByGroup[name] = (countByGroup[name] || 0) + 1;
+    });
+    const byGroup = Object.entries(countByGroup)
+      .map(([name, count]) => ({ name: name.trim(), count }))
+      .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
     return Response.json(
       {
-        message: `${updatedCount}건이 작성완료 상태로 변경되었습니다.\n이제 CSV 다운로드로 디자인팀에 전달할 수 있습니다.`,
+        message:
+          `${updatedCount}건이 작성완료로 확정되었습니다. (${byGroup.length}개 그룹)\n` +
+          byGroup.map((g) => `· ${g.name} ${g.count}건`).join("\n") +
+          "\n\n이제 CSV 다운로드로 디자인팀에 전달할 수 있습니다.",
         updatedCount,
+        byGroup,
       },
       { status: 200 }
     );

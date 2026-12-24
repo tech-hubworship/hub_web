@@ -2,10 +2,21 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import {
+  addToStageCounts,
+  emptyStageCounts,
+  type BibleCardStageCounts,
+  type BibleCardStatsResponse,
+} from "@src/lib/bibleCardStage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * 말씀카드 관리 통계 (신청 관리 · 완료 관리 공통)
+ * 전체 신청을 한 번에 읽어(1000행 제한 회피용 페이지 조회) 같은 기준으로 집계한다.
+ * 단계 정의는 src/lib/bibleCardStage.ts 참고.
+ */
 export async function GET() {
   try {
     const session = await getServerSession(authOptions);
@@ -13,157 +24,82 @@ export async function GET() {
       return Response.json({ error: "권한이 없습니다." }, { status: 403 });
     }
 
-    // Supabase 1000행 제한 회피: count 쿼리 사용 (head: true는 행을 반환하지 않음)
-    const runCount = async (filter?: { column: string; value: string | null }) => {
-      let q = supabaseAdmin
-        .from("bible_card_applications")
-        .select("id", { count: "exact", head: true });
-      if (filter) {
-        if (filter.value === null) {
-          q = q.is(filter.column, null);
-        } else {
-          q = q.eq(filter.column, filter.value);
-        }
-      }
-      const { count } = await q;
-      return count ?? 0;
-    };
-
-    const runCountByStatus = async (status: string, filter?: { column: string; value: string | null }) => {
-      let q = supabaseAdmin
-        .from("bible_card_applications")
-        .select("id", { count: "exact", head: true })
-        .eq("status", status);
-      if (filter) {
-        if (filter.value === null) {
-          q = q.is(filter.column, null);
-        } else {
-          q = q.eq(filter.column, filter.value);
-        }
-      }
-      const { count } = await q;
-      return count ?? 0;
-    };
-
-    const [
-      total,
-      pending,
-      assigned,
-      completed,
-      delivered,
-      hubTotal,
-      hubPending,
-      hubAssigned,
-      hubCompleted,
-      hubDelivered,
-      otherTotal,
-      otherPending,
-      otherAssigned,
-      otherCompleted,
-      otherDelivered,
-      unspecifiedTotal,
-      unspecifiedPending,
-      unspecifiedAssigned,
-      unspecifiedCompleted,
-      unspecifiedDelivered,
-    ] = await Promise.all([
-      runCount(),
-      runCountByStatus("pending"),
-      runCountByStatus("assigned"),
-      runCountByStatus("completed"),
-      runCountByStatus("delivered"),
-      runCount({ column: "community", value: "허브" }),
-      runCountByStatus("pending", { column: "community", value: "허브" }),
-      runCountByStatus("assigned", { column: "community", value: "허브" }),
-      runCountByStatus("completed", { column: "community", value: "허브" }),
-      runCountByStatus("delivered", { column: "community", value: "허브" }),
-      runCount({ column: "community", value: "타공동체" }),
-      runCountByStatus("pending", { column: "community", value: "타공동체" }),
-      runCountByStatus("assigned", { column: "community", value: "타공동체" }),
-      runCountByStatus("completed", { column: "community", value: "타공동체" }),
-      runCountByStatus("delivered", { column: "community", value: "타공동체" }),
-      runCount({ column: "community", value: null }),
-      runCountByStatus("pending", { column: "community", value: null }),
-      runCountByStatus("assigned", { column: "community", value: null }),
-      runCountByStatus("completed", { column: "community", value: null }),
-      runCountByStatus("delivered", { column: "community", value: null }),
-    ]);
-
-    const stats = { total, pending, assigned, completed, delivered };
-
-    const communityStats: Record<string, any> = {
-      허브: { total: hubTotal, pending: hubPending, assigned: hubAssigned, completed: hubCompleted, delivered: hubDelivered },
-      타공동체: { total: otherTotal, pending: otherPending, assigned: otherAssigned, completed: otherCompleted, delivered: otherDelivered },
-      미지정: { total: unspecifiedTotal, pending: unspecifiedPending, assigned: unspecifiedAssigned, completed: unspecifiedCompleted, delivered: unspecifiedDelivered },
-    };
-
-    // byPastor: 목회자별 통계는 count 쿼리로 구현하려면 목회자 목록 필요 → 기존 로직 유지 (1000행 이하일 때만 정확)
-    const { data: byPastor } = await supabaseAdmin
-      .from("bible_card_applications")
-      .select("status, assigned_pastor_id, pastor:assigned_pastor_id(name)")
-      .not("assigned_pastor_id", "is", null)
-      .limit(1000);
-
-    const pastorStats: Record<string, any> = {};
-    byPastor?.forEach((app: any) => {
-      const pastorName = app.pastor?.name || "알수없음";
-      const pastorId = app.assigned_pastor_id;
-      if (!pastorStats[pastorId]) {
-        pastorStats[pastorId] = { name: pastorName, total: 0, assigned: 0, completed: 0, delivered: 0 };
-      }
-      pastorStats[pastorId].total++;
-      if (app.status !== "pending") {
-        pastorStats[pastorId][app.status]++;
-      }
-    });
-
-    // byGroup: 그룹별 신청/말씀 입력/기도(목회자 메시지) 입력 수 (1000행 제한 회피를 위해 페이지 단위 조회)
-    const groupRows: any[] = [];
+    const rows: any[] = [];
     const PAGE_SIZE = 1000;
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data: page, error: pageError } = await supabaseAdmin
         .from("bible_card_applications")
-        .select("id, community, group_id, bible_verse, group:group_id(name)")
+        .select(
+          "id, status, community, group_id, bible_verse, assigned_pastor_id, completed_at, group:group_id(name), pastor:assigned_pastor_id(name)"
+        )
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
       if (pageError) {
-        console.error("Error fetching group stats:", pageError);
-        break;
+        console.error("Error fetching bible card stats:", pageError);
+        return Response.json({ error: "통계 조회 중 오류가 발생했습니다." }, { status: 500 });
       }
       if (!page || page.length === 0) break;
-      groupRows.push(...page);
+      rows.push(...page);
       if (page.length < PAGE_SIZE) break;
     }
 
-    const groupStats: Record<string, any> = {};
-    groupRows.forEach((app: any) => {
-      // 그룹이 없는 신청: 타공동체는 "타공동체", 그 외는 "허브 (그룹 미선택)"으로 구분
+    const overall = emptyStageCounts();
+    const groupStats: Record<string, BibleCardStageCounts & { groupId: number | null; name: string }> = {};
+    const communityStats: Record<string, BibleCardStageCounts> = {};
+    const pastorStats: Record<string, BibleCardStageCounts & { pastorId: string; name: string }> = {};
+    const batchCounts: Record<string, number> = {};
+
+    for (const app of rows) {
+      addToStageCounts(overall, app.status, app.bible_verse);
+
+      // 그룹이 없는 신청: 타공동체는 "타공동체", 그 외는 "허브 (그룹 미선택)"
       const noGroupLabel = app.community === "타공동체" ? "타공동체" : "허브 (그룹 미선택)";
-      const key = app.group_id ? String(app.group_id) : `none:${noGroupLabel}`;
-      if (!groupStats[key]) {
-        groupStats[key] = {
+      const groupKey = app.group_id ? String(app.group_id) : `none:${noGroupLabel}`;
+      if (!groupStats[groupKey]) {
+        groupStats[groupKey] = {
+          ...emptyStageCounts(),
           groupId: app.group_id ?? null,
-          name: app.group?.name || noGroupLabel,
-          total: 0,
-          verseWritten: 0,
+          name: String(app.group?.name || noGroupLabel).trim(),
         };
       }
-      groupStats[key].total++;
-      if (app.bible_verse && String(app.bible_verse).trim()) groupStats[key].verseWritten++;
-    });
-    const byGroup = Object.values(groupStats).sort((a: any, b: any) =>
-      String(a.name).localeCompare(String(b.name), "ko")
-    );
+      addToStageCounts(groupStats[groupKey], app.status, app.bible_verse);
 
-    return Response.json(
-      {
-        overall: stats,
-        byCommunity: communityStats,
-        byPastor: Object.values(pastorStats),
-        byGroup,
-      },
-      { status: 200 }
-    );
+      const communityKey = app.community || "미지정";
+      if (!communityStats[communityKey]) communityStats[communityKey] = emptyStageCounts();
+      addToStageCounts(communityStats[communityKey], app.status, app.bible_verse);
+
+      if (app.assigned_pastor_id) {
+        if (!pastorStats[app.assigned_pastor_id]) {
+          pastorStats[app.assigned_pastor_id] = {
+            ...emptyStageCounts(),
+            pastorId: app.assigned_pastor_id,
+            name: app.pastor?.name || "알수없음",
+          };
+        }
+        addToStageCounts(pastorStats[app.assigned_pastor_id], app.status, app.bible_verse);
+      }
+
+      // 일괄 작성완료는 한 번에 같은 completed_at을 기록한다. 전달완료 후에도 completed_at은 남는다.
+      if ((app.status === "completed" || app.status === "delivered") && app.completed_at) {
+        batchCounts[app.completed_at] = (batchCounts[app.completed_at] || 0) + 1;
+      }
+    }
+
+    const byGroup = Object.values(groupStats).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    const byPastor = Object.values(pastorStats).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    const completeBatches = Object.entries(batchCounts)
+      .map(([at, count]) => ({ at, count }))
+      .sort((a, b) => (a.at < b.at ? 1 : -1))
+      .slice(0, 10);
+
+    const body: BibleCardStatsResponse = {
+      overall,
+      byGroup,
+      byCommunity: communityStats,
+      byPastor,
+      completeBatches,
+    };
+    return Response.json(body, { status: 200 });
   } catch (error) {
     console.error("Error in stats API:", error);
     return Response.json({ error: "서버 오류가 발생했습니다." }, { status: 500 });
@@ -173,4 +109,3 @@ export async function GET() {
 export async function POST() {
   return methodNotAllowed(["GET"]);
 }
-

@@ -26,7 +26,10 @@ export async function PUT(req: Request) {
       return Response.json({ error: "신청 ID가 필요합니다." }, { status: 400 });
     }
 
-    if (!bible_verse || !bible_verse_reference) {
+    // 공백만 있는 말씀이 '입력됨'으로 집계되지 않도록 앞뒤 공백을 지우고 검사한다.
+    const verse = typeof bible_verse === "string" ? bible_verse.trim() : "";
+    const reference = typeof bible_verse_reference === "string" ? bible_verse_reference.trim() : "";
+    if (!verse || !reference) {
       return Response.json({ error: "성경 말씀과 구절 참조는 필수입니다." }, { status: 400 });
     }
 
@@ -52,8 +55,8 @@ export async function PUT(req: Request) {
     }
 
     const updateData: Record<string, any> = {
-      bible_verse,
-      bible_verse_reference,
+      bible_verse: verse,
+      bible_verse_reference: reference,
       pastor_message: pastor_message || null,
     };
 

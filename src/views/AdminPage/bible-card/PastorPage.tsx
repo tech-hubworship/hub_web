@@ -6,6 +6,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { Combobox } from '@src/components/ui/combobox';
 import { BIBLE_INDEX, getBibleChapters, getBibleVerses } from '@src/lib/bible/bibleIndex';
+import { BIBLE_CARD_STAGE_META, getBibleCardStage, type BibleCardStage } from '@src/lib/bibleCardStage';
+import { invalidateBibleCardQueries } from './components/BibleCardProgress';
+
+// 목회자에게 배정된 신청의 단계 (미배정 제외). 관리자 화면과 같은 이름·기준
+const PASTOR_STAGES: BibleCardStage[] = ['no_verse', 'verse_entered', 'completed', 'delivered'];
 
 // 책 목록은 정적 목차에서 바로 사용 (API 조회 없음)
 const BIBLE_BOOKS = BIBLE_INDEX.map(({ id, full_name, short_name }) => ({ id, full_name, short_name }));
@@ -88,8 +93,9 @@ export default function BibleCardPastorPage() {
 
   const getEmptyMessage = () => {
     if (appliedSearchQuery) return '검색 결과가 없습니다. 이름, 구절, 말씀 본문으로 검색할 수 있습니다.';
-    if (appliedStatusFilter === 'assigned') return '작성 대기 중인 지체가 없습니다. 모두 말씀을 입력하셨습니다.';
-    if (appliedStatusFilter === 'completed') return '말씀을 입력한 지체가 아직 없습니다.';
+    if (appliedStatusFilter === 'no_verse') return '말씀 미입력인 지체가 없습니다. 모두 말씀을 입력하셨습니다.';
+    if (appliedStatusFilter === 'verse_entered') return '확정 전(수정 가능) 상태인 말씀이 없습니다.';
+    if (appliedStatusFilter === 'completed') return '아직 관리자가 작성완료로 확정한 말씀이 없습니다.';
     if (appliedStatusFilter === 'delivered') return '아직 전달완료된 말씀카드가 없습니다. 관리자가 이미지 링크를 등록하면 여기에 표시됩니다.';
     return '아직 배정된 지체가 없습니다. 관리자가 신청 관리에서 배정하면 여기에 표시됩니다.';
   };
@@ -109,7 +115,8 @@ export default function BibleCardPastorPage() {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pastor-assigned'] });
+      // 관리자 화면(신청 관리·완료 관리) 숫자도 함께 갱신
+      invalidateBibleCardQueries(queryClient);
       handleCloseModal();
       alert('말씀이 저장되었습니다.');
     },
@@ -300,24 +307,18 @@ export default function BibleCardPastorPage() {
     return '-';
   };
 
+  // 상태 배지: 관리자 화면과 같은 단계 이름 사용 (src/lib/bibleCardStage.ts)
   const getStatusBadge = (app: Application) => {
-    // 작성대기: status === 'assigned' && bible_verse == null
-    // 작성완료: bible_verse 값 존재
-    // 전달완료: status === 'delivered'
-    const hasBibleVerse = app.bible_verse != null && app.bible_verse.trim() !== '';
-    const isDelivered = app.status === 'delivered';
-    const isAssigned = app.status === 'assigned' && (app.bible_verse == null || app.bible_verse.trim() === '');
-    
-    if (isDelivered) {
-      return <StatusBadge bg="#e0e7ff" textColor="#4338ca">전달완료</StatusBadge>;
-    } else if (hasBibleVerse) {
-      return <StatusBadge bg="#d1fae5" textColor="#065f46">작성완료</StatusBadge>;
-    } else if (isAssigned) {
-      return <StatusBadge bg="#fef3c7" textColor="#92400e">작성대기</StatusBadge>;
-    } else {
-      // 그 외의 경우 (예: completed 상태이지만 bible_verse가 없는 경우)
-      return <StatusBadge bg="#f1f5f9" textColor="#64748b">대기중</StatusBadge>;
-    }
+    const meta = BIBLE_CARD_STAGE_META[getBibleCardStage(app.status, app.bible_verse)];
+    return <StatusBadge bg={meta.bg} textColor={meta.color}>{meta.label}</StatusBadge>;
+  };
+
+  // 행 버튼 문구: 미입력 → 작성, 입력(확정 전) → 수정, 확정·전달 → 보기
+  const getActionLabel = (app: Application) => {
+    const stage = getBibleCardStage(app.status, app.bible_verse);
+    if (stage === 'no_verse') return '작성';
+    if (stage === 'verse_entered') return '수정';
+    return '보기';
   };
 
   return (
@@ -335,14 +336,14 @@ export default function BibleCardPastorPage() {
           <br />
           이 화면은 로그인한 목회자 본인에게 배정된 지체만 보여줍니다. 현재 계정에는 &apos;목회자&apos; 역할이 없어 표시할 내용이 없습니다.
           <br />
-          전체 진행 현황은 &apos;신청 관리&apos;(그룹별 말씀 입력 현황)와 &apos;완료 관리&apos;에서 확인하세요.
+          전체 진행 현황은 &apos;신청 관리&apos;와 &apos;완료 관리&apos;의 그룹별 진행 현황에서 확인하세요.
         </NoticeBox>
       ) : (
         <GuideBox>
-          <b>작성 대기</b> 말씀 입력 전 · <b>작성 완료</b> 말씀 입력됨 (관리자가 최종 확정하기 전까지 수정 가능) ·{' '}
-          <b>전달 완료</b> 말씀카드 이미지가 신청자에게 전달됨
+          <b>말씀 미입력</b> 입력 전 → <b>말씀 입력</b> 저장됨, 아직 수정 가능 → <b>작성완료</b> 관리자가 확정, 수정 불가 →{' '}
+          <b>전달완료</b> 말씀카드 이미지가 신청자에게 전달됨
           <br />
-          행을 눌러 말씀을 입력하세요. 관리자가 작성완료로 확정한 뒤에는 수정할 수 없습니다.
+          행을 눌러 말씀을 입력하세요. 관리자가 일괄 작성완료로 확정하기 전까지는 다시 열어 고칠 수 있습니다.
         </GuideBox>
       )}
 
@@ -351,22 +352,16 @@ export default function BibleCardPastorPage() {
         <>
           {/* 통계 */}
           <StatsGrid>
-            <StatCard color="#f1f5f9">
+            <StatCard color="#ffffff">
               <StatValue>{stats?.total || 0}</StatValue>
               <StatLabel>전체 배정</StatLabel>
             </StatCard>
-            <StatCard color="#fef3c7">
-              <StatValue>{stats?.assigned || 0}</StatValue>
-              <StatLabel>작성 대기</StatLabel>
-            </StatCard>
-            <StatCard color="#d1fae5">
-              <StatValue>{stats?.completed || 0}</StatValue>
-              <StatLabel>작성 완료</StatLabel>
-            </StatCard>
-            <StatCard color="#e0e7ff">
-              <StatValue>{stats?.delivered || 0}</StatValue>
-              <StatLabel>전달 완료</StatLabel>
-            </StatCard>
+            {PASTOR_STAGES.map((stage) => (
+              <StatCard key={stage} color={BIBLE_CARD_STAGE_META[stage].bg}>
+                <StatValue>{stats?.[stage] || 0}</StatValue>
+                <StatLabel>{BIBLE_CARD_STAGE_META[stage].label}</StatLabel>
+              </StatCard>
+            ))}
           </StatsGrid>
 
           {/* 필터 */}
@@ -378,9 +373,7 @@ export default function BibleCardPastorPage() {
                 onChange={(value) => { setStatusFilter(value); }}
                 options={[
                   { value: '', label: '전체' },
-                  { value: 'assigned', label: '작성 대기' },
-                  { value: 'completed', label: '작성 완료' },
-                  { value: 'delivered', label: '전달 완료' },
+                  ...PASTOR_STAGES.map((stage) => ({ value: stage, label: BIBLE_CARD_STAGE_META[stage].label })),
                 ]}
                 placeholder="전체"
               />
@@ -483,7 +476,7 @@ export default function BibleCardPastorPage() {
                     </Td>
                     <Td>
                       <ActionButton hasBibleVerse={app.bible_verse != null && app.bible_verse.trim() !== ''} isDelivered={app.status === 'delivered'}>
-                        {app.status === 'assigned' && (app.bible_verse == null || app.bible_verse.trim() === '') ? '작성' : '보기'}
+                        {getActionLabel(app)}
                       </ActionButton>
                     </Td>
                   </Tr>
@@ -511,7 +504,7 @@ export default function BibleCardPastorPage() {
                     <MobileListBible>📖 {app.bible_verse_reference}</MobileListBible>
                   )}
                   <ActionButton hasBibleVerse={app.bible_verse != null && app.bible_verse.trim() !== ''} isDelivered={app.status === 'delivered'}>
-                    {(app.bible_verse == null || app.bible_verse.trim() === '') && app.status !== 'delivered' ? '작성' : '보기'}
+                    {getActionLabel(app)}
                   </ActionButton>
                 </MobileListRight>
               </MobileListItem>
@@ -786,7 +779,7 @@ const Subtitle = styled.p`
 
 const StatsGrid = styled.div`
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 12px;
   margin-bottom: 8px;
   width: 100%;
@@ -794,7 +787,7 @@ const StatsGrid = styled.div`
 
   @media (max-width: 768px) {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 8px;
     overflow-x: hidden;
     padding-bottom: 4px;
@@ -804,6 +797,7 @@ const StatsGrid = styled.div`
 
 const StatCard = styled.div<{ color: string }>`
   background: ${props => props.color};
+  border: 1px solid #e2e8f0;
   padding: 16px;
   border-radius: 12px;
   text-align: center;
