@@ -186,14 +186,14 @@ export default function BibleCardAdminPage() {
       }
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['bible-card-applications'] });
       queryClient.invalidateQueries({ queryKey: ['bible-card-pastors'] });
       queryClient.invalidateQueries({ queryKey: ['bible-card-stats'] });
       setSelectedIds([]);
       setSelectedPastorId('');
       setIsAssignModalOpen(false);
-      alert('목회자 배정이 완료되었습니다.');
+      alert(data?.message || '목회자 배정이 완료되었습니다.');
     },
     onError: (error: Error) => {
       alert(error.message);
@@ -312,7 +312,7 @@ export default function BibleCardAdminPage() {
     const styles: Record<string, { bg: string; color: string; label: string }> = {
       pending: { bg: '#fef3c7', color: '#92400e', label: '대기중' },
       assigned: { bg: '#dbeafe', color: '#1e40af', label: '배정됨' },
-      completed: { bg: '#d1fae5', color: '#065f46', label: '완료' },
+      completed: { bg: '#d1fae5', color: '#065f46', label: '작성완료' },
       delivered: { bg: '#e0e7ff', color: '#4338ca', label: '전달완료' },
     };
     const style = styles[status] || styles.pending;
@@ -366,7 +366,7 @@ export default function BibleCardAdminPage() {
           <StatIcon>✅</StatIcon>
           <StatContent>
             <StatValue>{stats?.overall?.completed || 0}</StatValue>
-            <StatLabel>완료</StatLabel>
+            <StatLabel>작성완료</StatLabel>
           </StatContent>
         </StatCard>
         <StatCard>
@@ -377,6 +377,14 @@ export default function BibleCardAdminPage() {
           </StatContent>
         </StatCard>
       </StatsGrid>
+
+      <GuideBox>
+        <strong>진행 순서</strong> 대기중(신청) → 배정됨(목회자 배정, 목회자가 말씀 입력) → 작성완료(완료 관리에서 일괄 처리, 이후 목회자 수정 불가) → 전달완료(완료 관리에서 이미지 링크 등록)
+        <br />
+        &apos;그룹별 자동 배정&apos;은 대기중 신청을 그룹 담당 목회자에게, 타공동체 신청은 타공동체 담당 목회자에게 배정합니다. 담당자는 아래 &apos;그룹별 담당 목회자&apos;에서 지정합니다.
+        <br />
+        목회자가 말씀을 입력해도 상태는 &apos;배정됨&apos;으로 유지됩니다. 말씀 입력 여부는 아래 &apos;그룹별 말씀 입력 현황&apos;에서 확인하세요.
+      </GuideBox>
 
       {/* 그룹별 말씀 입력 현황 */}
       {stats?.byGroup && stats.byGroup.length > 0 && (
@@ -423,7 +431,7 @@ export default function BibleCardAdminPage() {
               { value: '', label: '전체 상태' },
               { value: 'pending', label: '대기중' },
               { value: 'assigned', label: '배정됨' },
-              { value: 'completed', label: '완료' },
+              { value: 'completed', label: '작성완료' },
               { value: 'delivered', label: '전달완료' },
             ]}
             placeholder="전체 상태"
@@ -468,7 +476,13 @@ export default function BibleCardAdminPage() {
         <ActionButtons>
           <AssignByGroupButton
             onClick={() => {
-              if (confirm('대기중인 신청을 그룹 담당 목회자에게 자동 배정하시겠습니까?')) {
+              if (
+                confirm(
+                  '대기중인 신청을 그룹 담당 목회자에게 자동 배정하시겠습니까?\n\n' +
+                    '· 타공동체 신청은 타공동체 담당 목회자에게 배정됩니다.\n' +
+                    '· 담당 목회자가 미지정인 그룹(타공동체 포함)은 대기중으로 남습니다. 선택 배정으로 직접 배정하세요.'
+                )
+              ) {
                 assignByGroupMutation.mutate();
               }
             }}
@@ -528,6 +542,15 @@ export default function BibleCardAdminPage() {
               </tr>
             </thead>
             <tbody>
+              {applications.length === 0 && (
+                <tr>
+                  <EmptyCell colSpan={11}>
+                    {appliedStatusFilter || appliedGroupFilter || appliedCellFilter || appliedSearchQuery
+                      ? '조건에 맞는 신청이 없습니다. 필터를 바꾸거나 "전체"로 다시 조회해보세요.'
+                      : '아직 접수된 신청이 없습니다.'}
+                  </EmptyCell>
+                </tr>
+              )}
               {applications.map((app: Application) => (
                 <Tr key={app.id}>
                   <Td>
@@ -603,6 +626,10 @@ export default function BibleCardAdminPage() {
                 <InfoIcon>📋</InfoIcon>
                 <InfoText>선택된 신청: <strong>{selectedIds.length}명</strong></InfoText>
               </InfoBox>
+              <GuideBox>
+                이미 배정된 신청을 다른 목회자로 바꾸면 입력된 말씀은 그대로 남고 새 목회자가 수정할 수 있습니다.
+                작성완료·전달완료 상태인 신청은 배정이 바뀌지 않고 제외됩니다.
+              </GuideBox>
 
               <FormGroup>
                 <Label>목회자 선택</Label>
@@ -733,7 +760,7 @@ export default function BibleCardAdminPage() {
             <ModalBody>
               <InfoBox>
                 <InfoIcon>📋</InfoIcon>
-                <InfoText>각 그룹에 담당 목회자를 지정하면 그룹별 자동 배정 시 해당 목회자에게 자동으로 배정됩니다.</InfoText>
+                <InfoText>각 그룹(타공동체 포함)에 담당 목회자를 지정하면 그룹별 자동 배정 시 해당 목회자에게 자동으로 배정됩니다. 이미 배정된 신청은 바뀌지 않습니다.</InfoText>
               </InfoBox>
 
               <GroupPastorList>
@@ -1094,6 +1121,28 @@ const GroupPastorItemCurrent = styled.span`
 const LoadingState = styled.div`
   text-align: center;
   padding: 60px;
+  color: #64748b;
+`;
+
+const GuideBox = styled.div`
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  color: #0369a1;
+  font-size: 13px;
+  line-height: 1.6;
+
+  strong {
+    margin-right: 6px;
+  }
+`;
+
+const EmptyCell = styled.td`
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 14px;
   color: #64748b;
 `;
 

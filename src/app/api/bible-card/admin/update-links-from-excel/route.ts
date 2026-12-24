@@ -26,18 +26,29 @@ export async function POST(req: Request) {
     }
 
     const updatePromises = data.map(async (item) => {
-      const { error } = await supabaseAdmin
+      const link = String(item.drive_link ?? "").trim();
+      if (!link) {
+        return { id: item.id, success: false, error: "링크가 비어 있습니다." };
+      }
+
+      const { data: updated, error } = await supabaseAdmin
         .from("bible_card_applications")
         .update({
-          drive_link_1: item.drive_link.trim(),
+          drive_link_1: link,
           links_added_at: new Date().toISOString(),
           status: "delivered",
         })
-        .eq("id", item.id);
+        .eq("id", item.id)
+        .in("status", ["completed", "delivered"])
+        .select("id");
 
       if (error) {
         console.error(`Error updating application ${item.id}:`, error);
         return { id: item.id, success: false, error: (error as any).message };
+      }
+
+      if (!updated || updated.length === 0) {
+        return { id: item.id, success: false, error: "작성완료 상태가 아닙니다." };
       }
 
       return { id: item.id, success: true };

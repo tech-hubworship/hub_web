@@ -65,7 +65,7 @@ export default function BibleCardPastorPage() {
   const [appliedSearchQuery, setAppliedSearchQuery] = useState('');
 
   // 배정된 지체 목록 조회
-  const { data: assignedData, isLoading, refetch } = useQuery({
+  const { data: assignedData, isLoading, error: assignedError } = useQuery({
     queryKey: ['pastor-assigned', appliedStatusFilter, currentPage, appliedSearchQuery, limit],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -76,10 +76,23 @@ export default function BibleCardPastorPage() {
       if (appliedSearchQuery) params.append('search', appliedSearchQuery);
       
       const response = await fetch(`/api/bible-card/pastor/assigned?${params}`);
-      if (!response.ok) throw new Error('조회 실패');
+      if (!response.ok) {
+        // 403 = 목회자 역할 없음 (마스터·테크팀도 메뉴는 보이지만 말씀 작성은 목회자 전용)
+        throw new Error(response.status === 403 ? 'NOT_PASTOR' : '조회 실패');
+      }
       return response.json();
     },
+    retry: false,
   });
+  const isNotPastor = assignedError instanceof Error && assignedError.message === 'NOT_PASTOR';
+
+  const getEmptyMessage = () => {
+    if (appliedSearchQuery) return '검색 결과가 없습니다. 이름, 구절, 말씀 본문으로 검색할 수 있습니다.';
+    if (appliedStatusFilter === 'assigned') return '작성 대기 중인 지체가 없습니다. 모두 말씀을 입력하셨습니다.';
+    if (appliedStatusFilter === 'completed') return '말씀을 입력한 지체가 아직 없습니다.';
+    if (appliedStatusFilter === 'delivered') return '아직 전달완료된 말씀카드가 없습니다. 관리자가 이미지 링크를 등록하면 여기에 표시됩니다.';
+    return '아직 배정된 지체가 없습니다. 관리자가 신청 관리에서 배정하면 여기에 표시됩니다.';
+  };
 
   // 말씀 입력 뮤테이션
   const completeMutation = useMutation({
@@ -312,12 +325,29 @@ export default function BibleCardPastorPage() {
       <Header>
         <HeaderContent>
           <Title>✍️ 말씀 작성</Title>
-    
+          <Subtitle>나에게 배정된 지체의 기도제목을 보고 말씀을 입력합니다.</Subtitle>
         </HeaderContent>
       </Header>
 
+      {isNotPastor ? (
+        <NoticeBox>
+          <strong>목회자 계정 전용 화면입니다.</strong>
+          <br />
+          이 화면은 로그인한 목회자 본인에게 배정된 지체만 보여줍니다. 현재 계정에는 &apos;목회자&apos; 역할이 없어 표시할 내용이 없습니다.
+          <br />
+          전체 진행 현황은 &apos;신청 관리&apos;(그룹별 말씀 입력 현황)와 &apos;완료 관리&apos;에서 확인하세요.
+        </NoticeBox>
+      ) : (
+        <GuideBox>
+          <b>작성 대기</b> 말씀 입력 전 · <b>작성 완료</b> 말씀 입력됨 (관리자가 최종 확정하기 전까지 수정 가능) ·{' '}
+          <b>전달 완료</b> 말씀카드 이미지가 신청자에게 전달됨
+          <br />
+          행을 눌러 말씀을 입력하세요. 관리자가 작성완료로 확정한 뒤에는 수정할 수 없습니다.
+        </GuideBox>
+      )}
+
       {/* 통계 및 필터 (접기/펼치기 가능) */}
-      {!isFilterCollapsed && (
+      {!isFilterCollapsed && !isNotPastor && (
         <>
           {/* 통계 */}
           <StatsGrid>
@@ -380,6 +410,7 @@ export default function BibleCardPastorPage() {
       )}
 
       {/* 접기/펼치기 버튼 및 목록 헤더 */}
+      {!isNotPastor && (
       <ListHeader>
         <ToggleButton onClick={() => setIsFilterCollapsed(!isFilterCollapsed)}>
           {isFilterCollapsed ? '▼ 펼치기' : '▲ 접기'}
@@ -398,14 +429,20 @@ export default function BibleCardPastorPage() {
           />
         </LimitGroup>
       </ListHeader>
+      )}
 
       {/* 목록 - 데스크톱 테이블 / 모바일 카드 */}
-      {isLoading ? (
+      {isNotPastor ? null : isLoading ? (
         <LoadingState>로딩 중...</LoadingState>
+      ) : assignedError ? (
+        <EmptyState>
+          <EmptyIcon>⚠️</EmptyIcon>
+          <EmptyText>목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</EmptyText>
+        </EmptyState>
       ) : applications.length === 0 ? (
         <EmptyState>
           <EmptyIcon>📭</EmptyIcon>
-          <EmptyText>배정된 지체가 없습니다.</EmptyText>
+          <EmptyText>{getEmptyMessage()}</EmptyText>
         </EmptyState>
       ) : (
         <>
@@ -677,6 +714,12 @@ export default function BibleCardPastorPage() {
                   disabled={selectedApp.status === 'delivered' || selectedApp.status === 'completed'}
                 />
               </FormGroup>
+
+              <ModalHint>
+                {selectedApp.status === 'delivered' || selectedApp.status === 'completed'
+                  ? '관리자가 작성완료로 확정해 디자인 작업에 넘어간 말씀이라 수정할 수 없습니다. 수정이 필요하면 관리자에게 문의해주세요.'
+                  : '저장한 뒤에도 관리자가 작성완료로 확정하기 전까지는 다시 열어 수정할 수 있습니다.'}
+              </ModalHint>
             </ModalBody>
 
             <ModalFooter>
@@ -999,6 +1042,47 @@ const EmptyIcon = styled.div`
 
 const EmptyText = styled.p`
   margin: 0;
+  font-size: 14px;
+  color: #64748b;
+  line-height: 1.6;
+`;
+
+const GuideBox = styled.div`
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  color: #0369a1;
+  font-size: 13px;
+  line-height: 1.7;
+
+  b {
+    margin-right: 2px;
+  }
+
+  @media (max-width: 768px) {
+    font-size: 12px;
+    padding: 10px 12px;
+  }
+`;
+
+const NoticeBox = styled.div`
+  padding: 20px 24px;
+  margin-top: 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 12px;
+  color: #92400e;
+  font-size: 14px;
+  line-height: 1.8;
+`;
+
+const ModalHint = styled.p`
+  margin: 4px 0 0 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.6;
 `;
 
 const TableContainer = styled.div`

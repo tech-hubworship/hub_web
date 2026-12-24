@@ -116,7 +116,7 @@ export async function POST(req: Request) {
     const ids = excelData.map((row) => row.id);
     const { data: existingApps, error: fetchError } = await supabaseAdmin
       .from("bible_card_applications")
-      .select("id, name, drive_link_1")
+      .select("id, name, status, drive_link_1")
       .in("id", ids);
 
     if (fetchError) {
@@ -129,6 +129,20 @@ export async function POST(req: Request) {
 
     if (notFoundIds.length > 0) {
       return Response.json({ error: "존재하지 않는 신청 ID가 있습니다.", notFoundIds }, { status: 400 });
+    }
+
+    // 링크 등록(전달완료)은 작성완료 이후 단계. 말씀이 확정되지 않은 건에 링크가 붙지 않게 막는다.
+    const notReady = ((existingApps as any[]) || []).filter(
+      (app) => app.status !== "completed" && app.status !== "delivered"
+    );
+    if (notReady.length > 0) {
+      return Response.json(
+        {
+          error: "작성완료 상태가 아닌 신청이 있습니다. 먼저 일괄 작성완료를 진행해주세요.",
+          errors: notReady.map((app) => `ID ${app.id} (${app.name}): 현재 상태 ${app.status}`),
+        },
+        { status: 400 }
+      );
     }
 
     const preview = excelData.map((row) => {

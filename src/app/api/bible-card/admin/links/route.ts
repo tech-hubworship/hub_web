@@ -20,19 +20,35 @@ export async function PUT(req: Request) {
       return Response.json({ error: "신청 ID가 필요합니다." }, { status: 400 });
     }
 
-    const { error } = await supabaseAdmin
+    const link1 = typeof drive_link_1 === "string" ? drive_link_1.trim() : "";
+    const link2 = typeof drive_link_2 === "string" ? drive_link_2.trim() : "";
+    if (!link1 && !link2) {
+      // 링크 없이 전달완료가 되면 신청자 다운로드 화면에 받을 파일이 없다.
+      return Response.json({ error: "링크를 하나 이상 입력해주세요." }, { status: 400 });
+    }
+
+    const { data: updated, error } = await supabaseAdmin
       .from("bible_card_applications")
       .update({
-        drive_link_1: drive_link_1 || null,
-        drive_link_2: drive_link_2 || null,
+        drive_link_1: link1 || null,
+        drive_link_2: link2 || null,
         links_added_at: new Date().toISOString(),
         status: "delivered",
       })
-      .eq("id", applicationId);
+      .eq("id", applicationId)
+      .in("status", ["completed", "delivered"])
+      .select("id");
 
     if (error) {
       console.error("Error updating links:", error);
       return Response.json({ error: "링크 저장 중 오류가 발생했습니다." }, { status: 500 });
+    }
+
+    if (!updated || updated.length === 0) {
+      return Response.json(
+        { error: "작성완료 또는 전달완료 상태인 신청에만 링크를 등록할 수 있습니다." },
+        { status: 400 }
+      );
     }
 
     return Response.json({ message: "링크가 저장되었습니다." }, { status: 200 });

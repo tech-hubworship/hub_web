@@ -35,9 +35,10 @@ export async function GET(req: Request) {
       .select("id", { count: "exact", head: true })
       .eq("assigned_pastor_id", pastorId);
 
+    // 목회자 화면의 "작성 완료" = 말씀 입력됨 (전달완료 제외). 관리자 일괄 작성완료 여부와 무관.
     if (status) {
       if (status === "completed") {
-        countQuery = countQuery.not("bible_verse", "is", null);
+        countQuery = countQuery.not("bible_verse", "is", null).neq("status", "delivered");
       } else if (status === "assigned") {
         countQuery = countQuery.eq("status", "assigned").is("bible_verse", null);
       } else {
@@ -69,7 +70,7 @@ export async function GET(req: Request) {
 
     if (status) {
       if (status === "completed") {
-        query = query.not("bible_verse", "is", null);
+        query = query.not("bible_verse", "is", null).neq("status", "delivered");
       } else if (status === "assigned") {
         query = query.eq("status", "assigned").is("bible_verse", null);
       } else {
@@ -106,14 +107,14 @@ export async function GET(req: Request) {
       .select("status, bible_verse")
       .eq("assigned_pastor_id", pastorId);
 
+    // 작성 대기 + 작성 완료 + 전달 완료 = 전체 배정 (서로 겹치지 않게)
+    const hasVerse = (a: any) => a.bible_verse != null && a.bible_verse.trim() !== "";
     const stats = {
       total: allAssigned?.length || 0,
       assigned:
-        allAssigned?.filter((a: any) => a.status === "assigned" && a.bible_verse == null).length ||
-        0,
+        allAssigned?.filter((a: any) => a.status !== "delivered" && !hasVerse(a)).length || 0,
       completed:
-        allAssigned?.filter((a: any) => a.bible_verse != null && a.bible_verse.trim() !== "")
-          .length || 0,
+        allAssigned?.filter((a: any) => a.status !== "delivered" && hasVerse(a)).length || 0,
       delivered: allAssigned?.filter((a: any) => a.status === "delivered").length || 0,
     };
 

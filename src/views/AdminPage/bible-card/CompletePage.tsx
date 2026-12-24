@@ -44,8 +44,13 @@ export default function BibleCardCompletePage() {
   const [excelPreview, setExcelPreview] = useState<any[] | null>(null);
   const [uploadingExcel, setUploadingExcel] = useState(false);
 
-  // 배정됨 현황 (배정됨 수, 배정됨+말씀입력 수)
-  const { data: assignedStats } = useQuery<{ assignedCount: number; assignedWithVerseCount: number }>({
+  // 단계별 현황 (배정됨 / 그중 말씀 입력됨 / 작성완료 / 전달완료)
+  const { data: assignedStats } = useQuery<{
+    assignedCount: number;
+    assignedWithVerseCount: number;
+    completedCount: number;
+    deliveredCount: number;
+  }>({
     queryKey: ['bible-card-assigned-stats'],
     queryFn: async () => {
       const response = await fetch('/api/bible-card/admin/assigned-stats');
@@ -55,7 +60,7 @@ export default function BibleCardCompletePage() {
   });
 
   // 완료된 신청 목록 조회 (completed, delivered 상태만)
-  const { data: applicationsData, isLoading } = useQuery({
+  const { data: applicationsData, isLoading, isError } = useQuery({
     queryKey: ['bible-card-completed', statusFilter, pastorFilter, nameSearchQuery, currentPage],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -109,13 +114,17 @@ export default function BibleCardCompletePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('링크 저장 실패');
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error || '링크 저장 실패');
+      }
       return response.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bible-card-completed'] });
+      queryClient.invalidateQueries({ queryKey: ['bible-card-assigned-stats'] });
       handleCloseModal();
-      alert('링크가 저장되었습니다.');
+      alert('링크가 저장되었습니다. 신청자가 다운로드 페이지에서 받을 수 있습니다.');
     },
     onError: (error: Error) => {
       alert(error.message);
@@ -141,6 +150,10 @@ export default function BibleCardCompletePage() {
 
   const handleSaveLinks = () => {
     if (!selectedApp) return;
+    if (!links.drive_link_1.trim() && !links.drive_link_2.trim()) {
+      alert('링크를 하나 이상 입력해주세요.');
+      return;
+    }
     saveLinksMutation.mutate({
       applicationId: selectedApp.id,
       ...links,
@@ -148,6 +161,15 @@ export default function BibleCardCompletePage() {
   };
 
   const handleExportCSV = () => {
+    if (assignedStats && assignedStats.completedCount === 0) {
+      alert(
+        '작성완료 상태인 신청이 없어 CSV가 비어 있습니다.\n' +
+          (assignedStats.assignedWithVerseCount > 0
+            ? `먼저 '일괄 작성완료'로 말씀 입력된 ${assignedStats.assignedWithVerseCount}건을 작성완료로 바꿔주세요.`
+            : '목회자가 말씀을 입력한 뒤 일괄 작성완료를 진행해주세요.')
+      );
+      return;
+    }
     const params = new URLSearchParams();
     params.append('status', 'completed'); // 작성완료 상태만 다운로드
     if (pastorFilter) params.append('pastor_id', pastorFilter);
@@ -229,6 +251,7 @@ export default function BibleCardCompletePage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['bible-card-completed'] });
       queryClient.invalidateQueries({ queryKey: ['bible-card-assigned-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['bible-card-stats'] });
       alert(data.message);
     },
     onError: (error: Error) => {
@@ -251,6 +274,7 @@ export default function BibleCardCompletePage() {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['bible-card-completed'] });
+      queryClient.invalidateQueries({ queryKey: ['bible-card-assigned-stats'] });
       setIsExcelModalOpen(false);
       setExcelFile(null);
       setExcelPreview(null);
@@ -281,7 +305,7 @@ export default function BibleCardCompletePage() {
 
   const getStatusBadge = (status: string) => {
     const styles: Record<string, { bg: string; color: string; label: string }> = {
-      completed: { bg: '#d1fae5', color: '#065f46', label: '완료' },
+      completed: { bg: '#d1fae5', color: '#065f46', label: '작성완료' },
       delivered: { bg: '#e0e7ff', color: '#4338ca', label: '전달완료' },
     };
     const style = styles[status] || styles.completed;
@@ -305,28 +329,70 @@ export default function BibleCardCompletePage() {
         </HeaderRight>
       </Header>
 
-      {/* 배정됨 현황 & 일괄 작성완료 */}
+      <GuideBox>
+        <strong>진행 순서</strong>
+        ① 목회자가 말씀 입력 (상태는 &apos;배정됨&apos; 유지) → ② <b>일괄 작성완료</b> (이후 목회자 수정 불가) →
+        ③ <b>CSV 다운로드</b> 후 디자인팀 전달 → ④ <b>엑셀 업로드</b> 또는 행별 &apos;상세/링크&apos;로 이미지 링크 등록 (전달완료)
+        <br />
+        아래 목록에는 작성완료·전달완료 건만 표시됩니다.
+      </GuideBox>
+
+      {/* 단계별 현황 & 일괄 작성완료 */}
       <StatsSection>
         <StatsGrid>
           <StatCard>
             <StatIcon>✍️</StatIcon>
             <StatContent>
               <StatValue>{assignedStats?.assignedCount ?? 0}</StatValue>
-              <StatLabel>배정됨</StatLabel>
+              <StatLabel>배정됨 (전체)</StatLabel>
+              <StatHint>목회자 배정, 작성완료 전</StatHint>
             </StatContent>
           </StatCard>
           <StatCard>
             <StatIcon>📖</StatIcon>
             <StatContent>
               <StatValue>{assignedStats?.assignedWithVerseCount ?? 0}</StatValue>
-              <StatLabel>배정됨 + 말씀 입력됨</StatLabel>
+              <StatLabel>└ 말씀 입력됨</StatLabel>
+              <StatHint>일괄 작성완료 대상</StatHint>
+            </StatContent>
+          </StatCard>
+          <StatCard>
+            <StatIcon>⏳</StatIcon>
+            <StatContent>
+              <StatValue>
+                {(assignedStats?.assignedCount ?? 0) - (assignedStats?.assignedWithVerseCount ?? 0)}
+              </StatValue>
+              <StatLabel>└ 말씀 미입력</StatLabel>
+              <StatHint>목회자 입력 대기</StatHint>
+            </StatContent>
+          </StatCard>
+          <StatCard>
+            <StatIcon>✅</StatIcon>
+            <StatContent>
+              <StatValue>{assignedStats?.completedCount ?? 0}</StatValue>
+              <StatLabel>작성완료</StatLabel>
+              <StatHint>CSV 다운로드 대상</StatHint>
+            </StatContent>
+          </StatCard>
+          <StatCard>
+            <StatIcon>📬</StatIcon>
+            <StatContent>
+              <StatValue>{assignedStats?.deliveredCount ?? 0}</StatValue>
+              <StatLabel>전달완료</StatLabel>
+              <StatHint>링크 등록됨</StatHint>
             </StatContent>
           </StatCard>
         </StatsGrid>
         {(assignedStats?.assignedWithVerseCount ?? 0) > 0 && (
           <BulkCompleteButton
             onClick={() => {
-              if (confirm(`${assignedStats?.assignedWithVerseCount}명의 말씀 입력 완료분을 작성완료 상태로 변경하시겠습니까?`)) {
+              if (
+                confirm(
+                  `말씀이 입력된 ${assignedStats?.assignedWithVerseCount}명을 작성완료 상태로 변경하시겠습니까?\n\n` +
+                    '· 작성완료 후에는 목회자가 말씀을 수정할 수 없습니다.\n' +
+                    '· 말씀 미입력 건은 그대로 배정됨으로 남고, 나중에 입력되면 다시 일괄 처리할 수 있습니다.'
+                )
+              ) {
                 bulkCompleteMutation.mutate();
               }
             }}
@@ -404,6 +470,19 @@ export default function BibleCardCompletePage() {
               </tr>
             </thead>
             <tbody>
+              {applications.length === 0 && (
+                <tr>
+                  <EmptyCell colSpan={7}>
+                    {isError
+                      ? '목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.'
+                      : statusFilter || pastorFilter || nameSearchQuery.trim()
+                        ? '조건에 맞는 작성완료·전달완료 신청이 없습니다. 필터를 바꿔보세요.'
+                        : (assignedStats?.assignedWithVerseCount ?? 0) > 0
+                          ? `아직 작성완료된 신청이 없습니다. 위의 '일괄 작성완료'를 누르면 말씀 입력된 ${assignedStats?.assignedWithVerseCount}건이 여기에 표시됩니다.`
+                          : '아직 작성완료된 신청이 없습니다. 목회자가 말씀을 입력하면 일괄 작성완료로 넘길 수 있습니다.'}
+                  </EmptyCell>
+                </tr>
+              )}
               {applications.map((app: Application) => (
                 <Tr key={app.id}>
                   <Td><strong>{app.name}</strong></Td>
@@ -475,6 +554,10 @@ export default function BibleCardCompletePage() {
 
             <Section>
               <SectionTitle>🔗 구글드라이브 링크</SectionTitle>
+              <ModalHint>
+                링크를 하나 이상 저장하면 전달완료로 바뀌고, 신청자가 다운로드 페이지에서 받을 수 있습니다.
+                엑셀 업로드는 링크 1만 채우므로 두 번째 이미지는 여기서 입력하세요.
+              </ModalHint>
               <FormGroup>
                 <Label>말씀카드 링크 1</Label>
                 <Input
@@ -516,7 +599,8 @@ export default function BibleCardCompletePage() {
             <ExcelSection>
               <ExcelInfo>
                 엑셀(.xlsx) 또는 CSV 파일: "말씀카드 신청 ID", "구글 드라이브 링크" 컬럼이 필요합니다.<br />
-                CSV 다운로드 파일의 "링크1" 열에 링크를 채워서 그대로 올려도 됩니다. (링크가 빈 행은 건너뜀)
+                CSV 다운로드 파일의 "링크1" 열에 링크를 채워서 그대로 올려도 됩니다. (링크가 빈 행은 건너뜀)<br />
+                작성완료·전달완료 상태인 신청만 등록됩니다. 업로드한 행은 링크 1이 덮어써지고 전달완료로 바뀝니다.
               </ExcelInfo>
               
               <FileInputWrapper>
@@ -663,6 +747,42 @@ const StatValue = styled.div`
 const StatLabel = styled.div`
   font-size: 12px;
   color: #64748b;
+`;
+
+const StatHint = styled.div`
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+`;
+
+const GuideBox = styled.div`
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  color: #0369a1;
+  font-size: 13px;
+  line-height: 1.7;
+
+  strong {
+    margin-right: 6px;
+  }
+`;
+
+const EmptyCell = styled.td`
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 14px;
+  color: #64748b;
+  line-height: 1.6;
+`;
+
+const ModalHint = styled.p`
+  margin: 0 0 12px 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.6;
 `;
 
 const BulkCompleteButton = styled.button`
