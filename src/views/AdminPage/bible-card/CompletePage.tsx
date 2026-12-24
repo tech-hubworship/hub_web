@@ -12,6 +12,7 @@ import {
   StageOverview,
   invalidateBibleCardQueries,
   useBibleCardStats,
+  type BibleCardGroupRow,
 } from './components/BibleCardProgress';
 
 interface Application {
@@ -235,15 +236,17 @@ export default function BibleCardCompletePage() {
     }
   };
 
-  // 일괄 작성완료 뮤테이션
+  // 작성완료 확정 뮤테이션: groupKey 없으면 전체, 있으면 그 그룹만
   const bulkCompleteMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (groupKey: string | null) => {
       const response = await fetch('/api/bible-card/admin/bulk-complete', {
         method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(groupKey ? { groupKey } : {}),
       });
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || '일괄 처리 실패');
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error || '작성완료 처리 실패');
       }
       return response.json();
     },
@@ -255,6 +258,19 @@ export default function BibleCardCompletePage() {
       alert(error.message);
     },
   });
+  const isCompletingAll = bulkCompleteMutation.isPending && bulkCompleteMutation.variables === null;
+
+  const handleCompleteGroup = (group: BibleCardGroupRow) => {
+    if (
+      confirm(
+        `${group.name} 그룹의 말씀 입력 ${group.verse_entered}건을 작성완료로 확정하시겠습니까?\n\n` +
+          '· 확정 후에는 목회자가 말씀을 수정할 수 없습니다.\n' +
+          `· 이 그룹의 말씀 미입력 ${group.no_verse}건은 그대로 남고, 입력되면 다시 처리할 수 있습니다.`
+      )
+    ) {
+      bulkCompleteMutation.mutate(group.key);
+    }
+  };
 
   const updateLinksMutation = useMutation({
     mutationFn: async (data: { id: number; drive_link: string }[]) => {
@@ -332,11 +348,13 @@ export default function BibleCardCompletePage() {
       <ActionRow>
         <BulkPanel>
           <BulkTitle>
-            {BIBLE_CARD_STAGE_META.verse_entered.icon} 일괄 작성완료 대상 <strong>{verseEnteredCount}건</strong>
+            {BIBLE_CARD_STAGE_META.verse_entered.icon} 작성완료 대상 (전체) <strong>{verseEnteredCount}건</strong>
           </BulkTitle>
           <BulkDesc>
-            &apos;말씀 입력&apos; 단계 신청을 모두 작성완료로 확정합니다. 확정 후에는 목회자가 수정할 수 없고, CSV 다운로드 대상이 됩니다.
+            &apos;말씀 입력&apos; 단계 신청을 작성완료로 확정합니다. 확정 후에는 목회자가 수정할 수 없고, CSV 다운로드 대상이 됩니다.
             말씀 미입력 {overall?.no_verse ?? 0}건은 그대로 남으며 입력되면 다시 실행할 수 있습니다.
+            <br />
+            그룹별로 나눠 확정하려면 아래 표의 <b>그룹별 작성완료</b> 버튼을 쓰세요.
           </BulkDesc>
           <BulkCompleteButton
             onClick={() => {
@@ -347,12 +365,12 @@ export default function BibleCardCompletePage() {
                     `· 말씀 미입력 ${overall?.no_verse ?? 0}건은 그대로 남고, 입력되면 다시 일괄 처리할 수 있습니다.`
                 )
               ) {
-                bulkCompleteMutation.mutate();
+                bulkCompleteMutation.mutate(null);
               }
             }}
             disabled={verseEnteredCount === 0 || bulkCompleteMutation.isPending}
           >
-            {bulkCompleteMutation.isPending
+            {isCompletingAll
               ? '처리 중...'
               : verseEnteredCount === 0
                 ? '대상 없음'
@@ -363,7 +381,17 @@ export default function BibleCardCompletePage() {
       </ActionRow>
 
       {/* 그룹별 단계 현황 */}
-      <GroupProgressTable groups={stats?.byGroup} title="그룹별 작성완료 · 전달 현황" />
+      <GroupProgressTable
+        groups={stats?.byGroup}
+        title="그룹별 작성완료 · 전달 현황"
+        onCompleteGroup={handleCompleteGroup}
+        completingKey={
+          bulkCompleteMutation.isPending && typeof bulkCompleteMutation.variables === 'string'
+            ? bulkCompleteMutation.variables
+            : null
+        }
+        disabled={bulkCompleteMutation.isPending}
+      />
 
       <GuideBox>
         <strong>작성완료 이후</strong>

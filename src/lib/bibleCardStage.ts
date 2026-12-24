@@ -97,6 +97,32 @@ export function applyBibleCardStageFilter<Q>(query: Q, filter: BibleCardStageFil
   }
 }
 
+// ── 그룹 구분 (그룹별 현황 · 그룹별 작성완료 공통) ───────────────────────
+// 그룹이 없는 신청은 공동체로 나눈다: 타공동체 / 허브 (그룹 미선택)
+const OTHER_COMMUNITY = '타공동체';
+
+export function getBibleCardGroupKey(groupId: number | null | undefined, community: string | null | undefined) {
+  if (groupId != null) return `g:${groupId}`;
+  return community === OTHER_COMMUNITY ? 'none:other' : 'none:hub';
+}
+
+export function getNoGroupLabel(community: string | null | undefined) {
+  return community === OTHER_COMMUNITY ? OTHER_COMMUNITY : '허브 (그룹 미선택)';
+}
+
+export function isBibleCardGroupKey(key: unknown): key is string {
+  return typeof key === 'string' && (/^g:\d+$/.test(key) || key === 'none:other' || key === 'none:hub');
+}
+
+/** Supabase 쿼리를 그룹 하나로 좁힌다 (key는 getBibleCardGroupKey 형식) */
+export function applyBibleCardGroupScope<Q>(query: Q, key: string): Q {
+  const q = query as any;
+  if (key.startsWith('g:')) return q.eq('group_id', Number(key.slice(2)));
+  if (key === 'none:other') return q.is('group_id', null).eq('community', OTHER_COMMUNITY);
+  // community가 NULL인 행도 '허브 (그룹 미선택)'으로 집계하므로 NULL 포함
+  return q.is('group_id', null).or(`community.is.null,community.neq.${OTHER_COMMUNITY}`);
+}
+
 /** 그룹 하나가 어디까지 진행됐는지 (그룹별 현황 표의 '진행' 열) */
 export function getGroupProgressLabel(c: BibleCardStageCounts): { label: string; stage: BibleCardStage } {
   if (c.total > 0 && c.delivered === c.total) return { label: '전달완료', stage: 'delivered' };
@@ -111,9 +137,10 @@ export function getGroupProgressLabel(c: BibleCardStageCounts): { label: string;
 /** 관리자 통계 API(/api/bible-card/admin/stats) 응답 */
 export interface BibleCardStatsResponse {
   overall: BibleCardStageCounts;
-  byGroup: (BibleCardStageCounts & { groupId: number | null; name: string })[];
+  /** key: getBibleCardGroupKey 형식 (그룹별 작성완료 요청에 그대로 사용) */
+  byGroup: (BibleCardStageCounts & { key: string; groupId: number | null; name: string })[];
   byCommunity: Record<string, BibleCardStageCounts>;
   byPastor: (BibleCardStageCounts & { pastorId: string; name: string })[];
-  /** 일괄 작성완료 이력 (같은 completed_at = 한 번의 일괄 처리) */
-  completeBatches: { at: string; count: number }[];
+  /** 작성완료 이력 (같은 completed_at = 한 번의 처리). groups: 그 처리에 포함된 그룹별 건수 */
+  completeBatches: { at: string; count: number; groups: { name: string; count: number }[] }[];
 }

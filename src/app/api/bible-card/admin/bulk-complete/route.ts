@@ -2,22 +2,31 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { applyBibleCardGroupScope, getNoGroupLabel, isBibleCardGroupKey } from "@src/lib/bibleCardStage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 배정됨 + 말씀 입력된 신청들을 일괄 작성완료(completed) 상태로 변경
+ * '말씀 입력' 단계(배정됨 + 말씀 입력) 신청을 작성완료(completed)로 확정
+ * - body 없음: 전체
+ * - body { groupKey }: 그룹 하나만 (groupKey 형식은 src/lib/bibleCardStage.ts getBibleCardGroupKey)
  */
-export async function PUT() {
+export async function PUT(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!(session?.user as any)?.isAdmin) {
       return Response.json({ error: "권한이 없습니다." }, { status: 403 });
     }
 
+    const body = await req.json().catch(() => null);
+    const groupKey = body?.groupKey ?? null;
+    if (groupKey !== null && !isBibleCardGroupKey(groupKey)) {
+      return Response.json({ error: "그룹 정보가 올바르지 않습니다." }, { status: 400 });
+    }
+
     // 조회 후 id 목록으로 갱신하면 1000건 조회 제한·긴 URL 문제가 생기므로 조건으로 바로 갱신한다.
-    const { data: updated, error: updateError } = await supabaseAdmin
+    let query = supabaseAdmin
       .from("bible_card_applications")
       .update({
         status: "completed",
@@ -25,8 +34,10 @@ export async function PUT() {
       })
       .eq("status", "assigned")
       .not("bible_verse", "is", null)
-      .neq("bible_verse", "")
-      .select("id, group_id, community");
+      .neq("bible_verse", "");
+    if (groupKey) query = applyBibleCardGroupScope(query, groupKey);
+
+    const { data: updated, error: updateError } = await query.select("id, group_id, community");
 
     if (updateError) {
       console.error("Error bulk updating:", updateError);
@@ -36,7 +47,13 @@ export async function PUT() {
     const updatedCount = updated?.length ?? 0;
     if (updatedCount === 0) {
       return Response.json(
-        { message: "작성완료 처리할 신청이 없습니다. ('말씀 입력' 단계인 신청이 없음)", updatedCount: 0, byGroup: [] },
+        {
+          message: groupKey
+            ? "이 그룹에는 작성완료 처리할 신청이 없습니다. ('말씀 입력' 단계인 신청이 없음)"
+            : "작성완료 처리할 신청이 없습니다. ('말씀 입력' 단계인 신청이 없음)",
+          updatedCount: 0,
+          byGroup: [],
+        },
         { status: 200 }
       );
     }
@@ -50,11 +67,7 @@ export async function PUT() {
 
     const countByGroup: Record<string, number> = {};
     (updated as any[]).forEach((r) => {
-      const name = r.group_id
-        ? groupName.get(r.group_id) || `그룹 ${r.group_id}`
-        : r.community === "타공동체"
-          ? "타공동체"
-          : "허브 (그룹 미선택)";
+      const name = r.group_id ? groupName.get(r.group_id) || `그룹 ${r.group_id}` : getNoGroupLabel(r.community);
       countByGroup[name] = (countByGroup[name] || 0) + 1;
     });
     const byGroup = Object.entries(countByGroup)
@@ -63,10 +76,11 @@ export async function PUT() {
 
     return Response.json(
       {
-        message:
-          `${updatedCount}건이 작성완료로 확정되었습니다. (${byGroup.length}개 그룹)\n` +
-          byGroup.map((g) => `· ${g.name} ${g.count}건`).join("\n") +
-          "\n\n이제 CSV 다운로드로 디자인팀에 전달할 수 있습니다.",
+        message: groupKey
+          ? `${byGroup[0]?.name ?? "선택한 그룹"} ${updatedCount}건이 작성완료로 확정되었습니다.\n\n이제 CSV 다운로드로 디자인팀에 전달할 수 있습니다.`
+          : `${updatedCount}건이 작성완료로 확정되었습니다. (${byGroup.length}개 그룹)\n` +
+            byGroup.map((g) => `· ${g.name} ${g.count}건`).join("\n") +
+            "\n\n이제 CSV 다운로드로 디자인팀에 전달할 수 있습니다.",
         updatedCount,
         byGroup,
       },

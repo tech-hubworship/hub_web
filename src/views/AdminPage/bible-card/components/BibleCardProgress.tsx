@@ -110,13 +110,23 @@ export function StageOverview({ overall }: { overall?: BibleCardStageCounts }) {
   );
 }
 
-/** 그룹별 단계 표 + 그룹 단위 진행 요약 */
+export type BibleCardGroupRow = BibleCardStatsResponse['byGroup'][number];
+
+/** 그룹별 단계 표 + 그룹 단위 진행 요약. onCompleteGroup을 넘기면 그룹별 작성완료 버튼 열이 생긴다. */
 export function GroupProgressTable({
   groups,
   title = '그룹별 진행 현황',
+  onCompleteGroup,
+  completingKey,
+  disabled,
 }: {
   groups?: BibleCardStatsResponse['byGroup'];
   title?: string;
+  onCompleteGroup?: (group: BibleCardGroupRow) => void;
+  /** 처리 중인 그룹 key (버튼에 '처리 중...' 표시) */
+  completingKey?: string | null;
+  /** 다른 작성완료 처리가 진행 중일 때 버튼 비활성화 */
+  disabled?: boolean;
 }) {
   if (!groups || groups.length === 0) return null;
 
@@ -172,6 +182,7 @@ export function GroupProgressTable({
               ))}
               <Th>말씀 작성률(누적)</Th>
               <Th>진행</Th>
+              {onCompleteGroup && <Th>그룹별 작성완료</Th>}
             </tr>
           </thead>
           <tbody>
@@ -179,7 +190,7 @@ export function GroupProgressTable({
               const progress = getGroupProgressLabel(g);
               const meta = BIBLE_CARD_STAGE_META[progress.stage];
               return (
-                <tr key={g.groupId ?? g.name}>
+                <tr key={g.key}>
                   <Td>
                     <strong>{g.name}</strong>
                   </Td>
@@ -202,6 +213,26 @@ export function GroupProgressTable({
                       {progress.label}
                     </Badge>
                   </Td>
+                  {onCompleteGroup && (
+                    <Td>
+                      <GroupCompleteButton
+                        type="button"
+                        onClick={() => onCompleteGroup(g)}
+                        disabled={g.verse_entered === 0 || disabled}
+                        title={
+                          g.verse_entered === 0
+                            ? "'말씀 입력' 단계인 신청이 없습니다"
+                            : `${g.name}의 말씀 입력 ${g.verse_entered}건을 작성완료로 확정`
+                        }
+                      >
+                        {completingKey === g.key
+                          ? '처리 중...'
+                          : g.verse_entered === 0
+                            ? '대상 없음'
+                            : `${g.verse_entered}건 작성완료`}
+                      </GroupCompleteButton>
+                    </Td>
+                  )}
                 </tr>
               );
             })}
@@ -221,6 +252,7 @@ export function GroupProgressTable({
                 <strong>{pct(sum('verseWritten'), sum('total'))}%</strong>
               </Td>
               <Td />
+              {onCompleteGroup && <Td />}
             </TotalRow>
           </tbody>
         </Table>
@@ -229,18 +261,21 @@ export function GroupProgressTable({
   );
 }
 
-/** 일괄 작성완료 이력 */
+/** 작성완료 처리 이력 (전체·그룹별 처리 각각 한 줄) */
 export function CompleteBatchList({ batches }: { batches?: BibleCardStatsResponse['completeBatches'] }) {
   return (
     <BatchBox>
-      <BatchTitle>일괄 작성완료 이력</BatchTitle>
+      <BatchTitle>작성완료 처리 이력</BatchTitle>
       {!batches || batches.length === 0 ? (
-        <BatchEmpty>아직 일괄 작성완료를 진행하지 않았습니다.</BatchEmpty>
+        <BatchEmpty>아직 작성완료 처리를 하지 않았습니다.</BatchEmpty>
       ) : (
         <BatchList>
           {batches.map((b) => (
-            <BatchItem key={b.at}>
+            <BatchItem key={b.at} title={b.groups.map((g) => `${g.name} ${g.count}건`).join(', ')}>
               <span>{formatBatchTime(b.at)}</span>
+              <BatchScope>
+                {b.groups.length === 1 ? b.groups[0].name : `${b.groups.length}개 그룹`}
+              </BatchScope>
               <strong>{b.count}건</strong>
             </BatchItem>
           ))}
@@ -496,12 +531,43 @@ const BatchList = styled.ul`
 const BatchItem = styled.li`
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   font-size: 12px;
   color: #475569;
   padding: 3px 0;
 
   strong {
     color: #065f46;
+    white-space: nowrap;
+  }
+`;
+
+const BatchScope = styled.span`
+  flex: 1;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const GroupCompleteButton = styled.button`
+  padding: 5px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #10b981;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    background: #059669;
+  }
+
+  &:disabled {
+    background: #e2e8f0;
+    color: #94a3b8;
+    cursor: not-allowed;
   }
 `;

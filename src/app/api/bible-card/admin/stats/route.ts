@@ -5,6 +5,8 @@ import { methodNotAllowed } from "@src/lib/api/response";
 import {
   addToStageCounts,
   emptyStageCounts,
+  getBibleCardGroupKey,
+  getNoGroupLabel,
   type BibleCardStageCounts,
   type BibleCardStatsResponse,
 } from "@src/lib/bibleCardStage";
@@ -44,22 +46,22 @@ export async function GET() {
     }
 
     const overall = emptyStageCounts();
-    const groupStats: Record<string, BibleCardStageCounts & { groupId: number | null; name: string }> = {};
+    const groupStats: Record<string, BibleCardStatsResponse["byGroup"][number]> = {};
     const communityStats: Record<string, BibleCardStageCounts> = {};
     const pastorStats: Record<string, BibleCardStageCounts & { pastorId: string; name: string }> = {};
-    const batchCounts: Record<string, number> = {};
+    const batches: Record<string, { count: number; groups: Record<string, number> }> = {};
 
     for (const app of rows) {
       addToStageCounts(overall, app.status, app.bible_verse);
 
       // 그룹이 없는 신청: 타공동체는 "타공동체", 그 외는 "허브 (그룹 미선택)"
-      const noGroupLabel = app.community === "타공동체" ? "타공동체" : "허브 (그룹 미선택)";
-      const groupKey = app.group_id ? String(app.group_id) : `none:${noGroupLabel}`;
+      const groupKey = getBibleCardGroupKey(app.group_id, app.community);
       if (!groupStats[groupKey]) {
         groupStats[groupKey] = {
           ...emptyStageCounts(),
+          key: groupKey,
           groupId: app.group_id ?? null,
-          name: String(app.group?.name || noGroupLabel).trim(),
+          name: String(app.group?.name || getNoGroupLabel(app.community)).trim(),
         };
       }
       addToStageCounts(groupStats[groupKey], app.status, app.bible_verse);
@@ -79,18 +81,27 @@ export async function GET() {
         addToStageCounts(pastorStats[app.assigned_pastor_id], app.status, app.bible_verse);
       }
 
-      // 일괄 작성완료는 한 번에 같은 completed_at을 기록한다. 전달완료 후에도 completed_at은 남는다.
+      // 작성완료 처리(전체·그룹별)는 한 번에 같은 completed_at을 기록한다. 전달완료 후에도 completed_at은 남는다.
       if ((app.status === "completed" || app.status === "delivered") && app.completed_at) {
-        batchCounts[app.completed_at] = (batchCounts[app.completed_at] || 0) + 1;
+        const batch = (batches[app.completed_at] ??= { count: 0, groups: {} });
+        batch.count++;
+        const groupName = groupStats[groupKey].name;
+        batch.groups[groupName] = (batch.groups[groupName] || 0) + 1;
       }
     }
 
     const byGroup = Object.values(groupStats).sort((a, b) => a.name.localeCompare(b.name, "ko"));
     const byPastor = Object.values(pastorStats).sort((a, b) => a.name.localeCompare(b.name, "ko"));
-    const completeBatches = Object.entries(batchCounts)
-      .map(([at, count]) => ({ at, count }))
+    const completeBatches = Object.entries(batches)
+      .map(([at, b]) => ({
+        at,
+        count: b.count,
+        groups: Object.entries(b.groups)
+          .map(([name, count]) => ({ name, count }))
+          .sort((x, y) => x.name.localeCompare(y.name, "ko")),
+      }))
       .sort((a, b) => (a.at < b.at ? 1 : -1))
-      .slice(0, 10);
+      .slice(0, 20);
 
     const body: BibleCardStatsResponse = {
       overall,
