@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { canSeeBibleCard } from "@src/lib/bibleCardConfig";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,11 +75,25 @@ export async function GET() {
     const dataCells = (data as any).hub_cells;
     const dataPastor = (data as any).pastor;
 
+    // 공개일 전에는 말씀·이미지 링크를 내려주지 않는다 (사전 테스트 역할 제외)
+    const revealed = canSeeBibleCard((session.user as any)?.roles);
+    const hidden = revealed
+      ? {}
+      : {
+          bible_verse: null,
+          bible_verse_reference: null,
+          pastor_message: null,
+          drive_link_1: null,
+          drive_link_2: null,
+        };
+
     return Response.json(
       {
         hasApplication: true,
+        revealed,
         application: {
           ...(data as any),
+          ...hidden,
           group_name: dataGroups?.name,
           cell_name: dataCells?.name,
           pastor_name: dataPastor?.name,

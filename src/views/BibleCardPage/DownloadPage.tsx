@@ -9,7 +9,7 @@ import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
 import { Header } from '@src/components/Header';
 import Footer from '@src/components/Footer';
-import { BIBLE_CARD_CONFIG, BIBLE_CARD_DISTRIBUTION_DATE } from '@src/lib/bibleCardConfig';
+import { BIBLE_CARD_CONFIG, BIBLE_CARD_DISTRIBUTION_DATE, isBibleCardTester } from '@src/lib/bibleCardConfig';
 
 interface ApplicationData {
   id: number;
@@ -57,9 +57,10 @@ export default function BibleCardDownloadPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [timeLeft, setTimeLeft] = useState<TimeLeft>({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-  // 테스트 모드: 쿼리 스트링에 value=test 또는 value=admin이 있으면 시간 제한 없이 오픈
+  // 테스트 모드: value=test|admin 이고 사전 테스트 역할(MC·목회자·마스터)일 때만 시간 제한 없이 오픈.
+  // 실제 공개 여부는 서버(my-application의 revealed)가 정하므로, 다른 계정은 붙여도 내용이 내려오지 않는다.
   const value = searchParams?.get('value');
-  const isTestMode = value === 'test' || value === 'admin';
+  const isTestMode = (value === 'test' || value === 'admin') && isBibleCardTester(session?.user?.roles);
   const [isOpen, setIsOpen] = useState(isTestMode);
   const [downloading, setDownloading] = useState<{ [key: number]: boolean }>({ 1: false, 2: false });
   const [activeTab, setActiveTab] = useState<'card' | 'card1' | 'card2' | 'verse' | 'prayer'>('card');
@@ -120,9 +121,13 @@ export default function BibleCardDownloadPage() {
     }
   }, [status]);
 
+  // 카드 공개 여부: 화면 카운트다운(isOpen)과 서버 판단(revealed)이 모두 열려야 보여준다.
+  // 기기 시계가 빨라도 서버가 공개 전이라고 하면 카운트다운을 유지한다.
+  const showCard = isOpen && myApplication?.revealed !== false;
+
   // 다운로드 페이지 접속 카운팅
   useEffect(() => {
-    if (status === 'authenticated' && myApplication?.hasApplication && isOpen) {
+    if (status === 'authenticated' && myApplication?.hasApplication && showCard) {
       // 페이지 접속 시 카운팅
       fetch('/api/bible-card/track-visit', {
         method: 'POST',
@@ -134,7 +139,7 @@ export default function BibleCardDownloadPage() {
         // 카운팅 실패해도 페이지는 정상 동작
       });
     }
-  }, [status, myApplication?.hasApplication, isOpen]);
+  }, [status, myApplication?.hasApplication, showCard]);
 
   // drive_link가 2개 있으면 초기 탭을 card1로 설정 (early return 전에 hooks 호출 필요)
   useEffect(() => {
@@ -329,7 +334,7 @@ export default function BibleCardDownloadPage() {
   const currentDriveLink = currentCardIndex === 1 ? app.drive_link_1 : app.drive_link_2;
 
   // 오픈 전 - 카운트다운 표시
-  if (!isOpen) {
+  if (!showCard) {
     return (
       <>
         <Header />

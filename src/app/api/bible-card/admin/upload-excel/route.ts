@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { DRIVE_LINK_RULE, extractDriveFileId } from "@src/lib/bibleCardLinks";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
@@ -99,11 +100,23 @@ export async function POST(req: Request) {
       // 링크를 아직 채우지 않은 행은 건너뛴다 (CSV 다운로드 파일에 일부만 채워서 올리는 경우)
       if (!drive_link) return;
 
+      // 신청자 다운로드는 드라이브 파일 ID로 이미지를 가져오므로 폴더 링크 등은 여기서 막는다
+      if (!extractDriveFileId(drive_link)) {
+        errors.push(`행 ${rowNum} (ID ${id}): 구글 드라이브 파일 링크가 아닙니다. (${drive_link.slice(0, 60)})`);
+        return;
+      }
+
       excelData.push({ id, drive_link });
     });
 
     if (errors.length > 0) {
-      return Response.json({ error: "엑셀 파일 파싱 오류", errors }, { status: 400 });
+      // 안내창이 너무 길어지지 않게 앞쪽 20건만 보여준다
+      const shown = errors.slice(0, 20);
+      if (errors.length > shown.length) shown.push(`… 외 ${errors.length - shown.length}건`);
+      return Response.json(
+        { error: `엑셀 파일 확인 필요 (${errors.length}건). ${DRIVE_LINK_RULE}`, errors: shown },
+        { status: 400 }
+      );
     }
 
     if (excelData.length === 0) {

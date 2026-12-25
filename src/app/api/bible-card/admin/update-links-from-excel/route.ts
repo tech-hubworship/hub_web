@@ -2,9 +2,12 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { extractDriveFileId } from "@src/lib/bibleCardLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// 수백 건을 묶음으로 차례대로 저장하므로 기본 실행 시간보다 넉넉히 둔다
+export const maxDuration = 60;
 
 interface UpdateLink {
   id: number;
@@ -25,10 +28,13 @@ export async function POST(req: Request) {
       return Response.json({ error: "업데이트할 데이터가 없습니다." }, { status: 400 });
     }
 
-    const updatePromises = data.map(async (item) => {
+    const updateOne = async (item: UpdateLink) => {
       const link = String(item.drive_link ?? "").trim();
       if (!link) {
         return { id: item.id, success: false, error: "링크가 비어 있습니다." };
+      }
+      if (!extractDriveFileId(link)) {
+        return { id: item.id, success: false, error: "구글 드라이브 파일 링크가 아닙니다." };
       }
 
       const { data: updated, error } = await supabaseAdmin
@@ -52,9 +58,14 @@ export async function POST(req: Request) {
       }
 
       return { id: item.id, success: true };
-    });
+    };
 
-    const results = await Promise.all(updatePromises);
+    // 수백 건을 한꺼번에 보내면 시간 초과·일부 실패가 나므로 묶음 단위로 차례대로 저장한다.
+    const CHUNK_SIZE = 25;
+    const results: { id: number; success: boolean; error?: string }[] = [];
+    for (let i = 0; i < data.length; i += CHUNK_SIZE) {
+      results.push(...(await Promise.all(data.slice(i, i + CHUNK_SIZE).map(updateOne))));
+    }
     const successCount = results.filter((r) => r.success).length;
     const failureCount = results.filter((r) => !r.success).length;
     const failures = results.filter((r) => !r.success);

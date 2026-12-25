@@ -59,3 +59,18 @@ export function isBibleCardTester(roles: readonly string[] | null | undefined): 
 export function isBibleCardTestApplicationOpen(now: Date = new Date()): boolean {
   return now >= BIBLE_CARD_TEST_OPEN_DATE && now < BIBLE_CARD_CLOSE_DATE;
 }
+
+// ── 공개 (말씀·이미지 노출) ─────────────────────────────────────
+/** 공개일이 지났는지 (서버 시각 기준으로 판단해야 한다) */
+export function isBibleCardDistributed(now: Date = new Date()): boolean {
+  return now >= BIBLE_CARD_DISTRIBUTION_DATE;
+}
+
+/**
+ * 신청자가 자기 말씀·이미지를 볼 수 있는지.
+ * 공개일 전에는 사전 테스트 역할(MC·목회자·마스터)만 미리 볼 수 있다.
+ * 화면의 카운트다운만으로는 막을 수 없으므로 API(my-application, download, download-proxy)에서 이 값으로 막는다.
+ */
+export function canSeeBibleCard(roles: readonly string[] | null | undefined, now: Date = new Date()): boolean {
+  return isBibleCardDistributed(now) || isBibleCardTester(roles);
+}

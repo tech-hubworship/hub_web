@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { Combobox } from '@src/components/ui/combobox';
 import { BIBLE_CARD_STAGE_META } from '@src/lib/bibleCardStage';
+import { DRIVE_LINK_RULE } from '@src/lib/bibleCardLinks';
 import {
   CompleteBatchList,
   GroupProgressTable,
@@ -554,6 +555,8 @@ export default function BibleCardCompletePage() {
               <ModalHint>
                 링크를 하나 이상 저장하면 전달완료로 바뀌고, 신청자가 다운로드 페이지에서 받을 수 있습니다.
                 엑셀 업로드는 링크 1만 채우므로 두 번째 이미지는 여기서 입력하세요.
+                <br />
+                {DRIVE_LINK_RULE}
               </ModalHint>
               <FormGroup>
                 <Label>말씀카드 링크 1</Label>
@@ -597,7 +600,8 @@ export default function BibleCardCompletePage() {
               <ExcelInfo>
                 엑셀(.xlsx) 또는 CSV 파일: "말씀카드 신청 ID", "구글 드라이브 링크" 컬럼이 필요합니다.<br />
                 CSV 다운로드 파일의 "링크1" 열에 링크를 채워서 그대로 올려도 됩니다. (링크가 빈 행은 건너뜀)<br />
-                작성완료·전달완료 상태인 신청만 등록됩니다. 업로드한 행은 링크 1이 덮어써지고 전달완료로 바뀝니다.
+                작성완료·전달완료 상태인 신청만 등록됩니다. 업로드한 행은 링크 1이 덮어써지고 전달완료로 바뀝니다.<br />
+                {DRIVE_LINK_RULE} 형식이 틀린 행이 있으면 업로드 전에 행 번호를 알려드립니다.
               </ExcelInfo>
               
               <FileInputWrapper>

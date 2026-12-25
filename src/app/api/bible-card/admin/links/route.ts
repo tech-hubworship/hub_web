@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { DRIVE_LINK_RULE, extractDriveFileId } from "@src/lib/bibleCardLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +26,16 @@ export async function PUT(req: Request) {
     if (!link1 && !link2) {
       // 링크 없이 전달완료가 되면 신청자 다운로드 화면에 받을 파일이 없다.
       return Response.json({ error: "링크를 하나 이상 입력해주세요." }, { status: 400 });
+    }
+    const badLinks = [
+      link1 && !extractDriveFileId(link1) ? "링크 1" : null,
+      link2 && !extractDriveFileId(link2) ? "링크 2" : null,
+    ].filter(Boolean);
+    if (badLinks.length > 0) {
+      return Response.json(
+        { error: `${badLinks.join(", ")}이(가) 구글 드라이브 파일 링크가 아닙니다.\n${DRIVE_LINK_RULE}` },
+        { status: 400 }
+      );
     }
 
     const { data: updated, error } = await supabaseAdmin

@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@src/lib/auth";
 import { supabaseAdmin } from "@src/lib/supabase";
 import { methodNotAllowed } from "@src/lib/api/response";
+import { BIBLE_CARD_CONFIG, canSeeBibleCard } from "@src/lib/bibleCardConfig";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +43,19 @@ export async function GET() {
 
     if (!data) {
       return Response.json({ error: "신청 내역이 없습니다.", hasApplication: false }, { status: 404 });
+    }
+
+    // 공개일 전에는 말씀·이미지 링크를 내려주지 않는다 (사전 테스트 역할 제외)
+    if (!canSeeBibleCard((session.user as any)?.roles)) {
+      return Response.json(
+        {
+          hasApplication: true,
+          hasLinks: false,
+          revealed: false,
+          message: `말씀카드는 ${BIBLE_CARD_CONFIG.distributionLabel}에 공개됩니다.`,
+        },
+        { status: 200 }
+      );
     }
 
     if (!(data as any).drive_link_1 && !(data as any).drive_link_2) {
